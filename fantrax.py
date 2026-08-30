@@ -386,12 +386,14 @@ def is_gameweek_complete(league_key, gw):
     schedule = get_schedule(league_key)
     gw_data = schedule[gw - 1]
 
-    # Prefer explicit period end metadata when available.
+    # A gameweek isn't complete until its scheduled end time has passed
+    # (when known) AND every match has actually posted a score — a
+    # delayed/postponed match can still be sitting at 0-0 after the
+    # scheduled end time, so time alone isn't sufficient.
     end_time = _extract_gameweek_end(gw_data)
-    if end_time is not None:
-        return datetime.now(timezone.utc) >= end_time
+    if end_time is not None and datetime.now(timezone.utc) < end_time:
+        return False
 
-    # Fallback: treat all-0 fixtures as unplayed.
     for row in gw_data.get("rows", []):
         cells = row.get("cells", [])
         if len(cells) < 4:

@@ -126,10 +126,12 @@ def calculate_motm(league_key, month, schedule=None):
             team_stats[home_id]["pf"] += home_score
             team_stats[home_id]["pa"] += away_score
 
-        if gw_end is not None:
-            if now_utc < gw_end:
-                month_complete = False
-        elif not gw_complete:
+        # A gameweek isn't complete until its scheduled end time has passed
+        # AND every match has actually posted a score — a delayed/postponed
+        # match can still be sitting at 0-0 after the scheduled end time.
+        if gw_end is not None and now_utc < gw_end:
+            gw_complete = False
+        if not gw_complete:
             month_complete = False
 
     # Sort by points then PF
