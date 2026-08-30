@@ -1089,13 +1089,12 @@
         <option value="league_one">League One</option>
       </select>
       <select id="motm-month" onchange="loadMOTM()">
-        <option value="August">August</option>
-        <option value="September">September</option>
+        <option value="Aug/Sept" selected>Aug/Sept</option>
         <option value="October">October</option>
         <option value="November">November</option>
         <option value="December">December</option>
         <option value="January">January</option>
-        <option value="February" selected>February</option>
+        <option value="February">February</option>
         <option value="March">March</option>
         <option value="April">April</option>
         <option value="May">May</option>
@@ -1184,17 +1183,17 @@
     league_one: 'League One'
   };
   const MOTM_MONTHS = [
-    'August', 'September', 'October', 'November',
-    'December', 'January', 'February', 'March', 'April', 'May'
+    'Aug/Sept', 'October', 'November', 'December',
+    'January', 'February', 'March', 'April', 'May'
   ];
   const HOME_REFRESH_MS = 60000;
   const CUP_REFRESH_MS = 60000;
 
   // ── MONTH END DATES ──────────────────────────────────────────────────────────
   const MONTH_END = {
-    August:"2025-09-11", September:"2025-10-02", October:"2025-10-30",
-    November:"2025-11-27", December:"2026-01-08", January:"2026-01-29",
-    February:"2026-02-26", March:"2026-03-26", April:"2026-04-23", May:"2026-05-28"
+    "Aug/Sept":"2026-09-17", October:"2026-10-22", November:"2026-11-30",
+    December:"2026-12-31", January:"2027-02-04", February:"2027-03-01",
+    March:"2027-04-08", April:"2027-04-29", May:"2027-05-30"
   };
 
   function isMonthComplete(month) {
@@ -1296,6 +1295,7 @@
 
   function getCurrentMOTMMonth() {
     const nowMonth = new Date().toLocaleString('en-US', { month: 'long' });
+    if (nowMonth === 'August' || nowMonth === 'September') return 'Aug/Sept';
     return MOTM_MONTHS.includes(nowMonth) ? nowMonth : 'May';
   }
 
@@ -2158,6 +2158,11 @@
     loadCupRound(round, true);
   }
 
+  function rosterStatusBadge(status) {
+    const cls = status === 'Active' ? 'badge-green' : (status === 'Inj Res' ? 'badge-red' : 'badge-gold');
+    return `<span class="badge ${cls}">${status || '-'}</span>`;
+  }
+
   function fixtureLine(f) {
     const venue = f.is_home ? 'vs' : '@';
     const opp = f.opponent_rank ? `${f.opponent} (${formatOrdinal(f.opponent_rank)})` : f.opponent;
@@ -2199,6 +2204,20 @@
         ? `<a class="profile-link" href="${p.team.fantrax_url}" target="_blank" rel="noopener noreferrer">Open public Fantrax page</a>`
         : '<span class="empty" style="padding:0.8rem 0">Fantrax link unavailable</span>';
 
+      const rosterRows = (p.roster || []).map(pl => `<tr>
+        <td>${pl.position || ''}</td>
+        <td>${pl.name}</td>
+        <td>${pl.real_team || ''}</td>
+        <td>${rosterStatusBadge(pl.status)}</td>
+        <td class="num">${pl.fpts != null ? pl.fpts.toFixed(2) : '-'}</td>
+      </tr>`).join('');
+      const rosterTable = rosterRows
+        ? `<div class="table-scroll"><table>
+            <thead><tr><th>Pos</th><th>Player</th><th>Club</th><th>Status</th><th class="num">FPts</th></tr></thead>
+            <tbody>${rosterRows}</tbody>
+          </table></div>`
+        : '<div class="empty" style="padding:0.8rem 0">Roster unavailable</div>';
+
       content.innerHTML = `
         <div class="profile-grid">
           <div class="profile-block">
@@ -2221,6 +2240,10 @@
           <div class="profile-block">
             <div class="profile-title">Next 5 Fixtures</div>
             <div class="profile-list">${next5}</div>
+          </div>
+          <div class="profile-block" style="grid-column:1 / -1">
+            <div class="profile-title">Roster</div>
+            ${rosterTable}
           </div>
           <div class="profile-block" style="grid-column:1 / -1">
             <div class="profile-title">Links</div>

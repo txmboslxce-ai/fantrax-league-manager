@@ -7,7 +7,8 @@ from fantrax import (
     get_team_fixtures,
     get_public_team_url,
     get_league_for_id,
-    get_schedule
+    get_schedule,
+    get_team_roster
 )
 from motm import calculate_motm, load_motm_config
 from cup import (
@@ -30,8 +31,8 @@ LEAGUES = {
 }
 
 MONTHS = [
-    "August", "September", "October", "November",
-    "December", "January", "February", "March", "April", "May"
+    "Aug/Sept", "October", "November", "December",
+    "January", "February", "March", "April", "May"
 ]
 
 def _to_float(value):
@@ -148,7 +149,7 @@ def api_teams():
 
 # ── MOTM ───────────────────────────────────────────────────────────────────────
 
-@app.route("/api/motm/<league_key>/<month>")
+@app.route("/api/motm/<league_key>/<path:month>")
 def api_motm(league_key, month):
     try:
         result = calculate_motm(league_key, month)
@@ -370,6 +371,7 @@ def api_team_profile(team_id):
 
         played = team_row["w"] + team_row["d"] + team_row["l"]
         avg_ppg = round(team_row["pf"] / played, 2) if played else 0.0
+        roster = get_team_roster(league_key, team_id)
 
         data = {
             "team": {
@@ -392,7 +394,8 @@ def api_team_profile(team_id):
             "motm": {
                 "count": len(awards),
                 "awards": awards
-            }
+            },
+            "roster": roster
         }
         return jsonify({"success": True, "data": data})
     except Exception as e:

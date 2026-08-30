@@ -164,6 +164,56 @@ def get_schedule(league_key):
     response = requests.post(url, data=payload, headers=headers)
     return response.json()["responses"][0]["data"]["tableList"]
 
+def get_team_roster(league_key, team_id):
+    league_id = get_league_ids()[league_key]
+    url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"
+    payload = json.dumps({
+        "msgs": [{"method": "getTeamRosterInfo", "data": {"leagueId": league_id, "teamId": team_id, "view": "STATS"}}],
+        "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "999.0.0"
+    })
+    headers = {
+        "Content-Type": "text/plain",
+        "User-Agent": "Mozilla/5.0",
+        "Referer": f"https://www.fantrax.com/fantasy/league/{league_id}/team/roster;teamId={team_id}"
+    }
+    response = requests.post(url, data=payload, headers=headers)
+    data = response.json()["responses"][0]["data"]
+
+    status_names = {s["id"]: s["name"] for s in data.get("miscData", {}).get("statusTotals", [])}
+
+    players = []
+    for table in data.get("tables", []):
+        for row in table.get("rows", []):
+            scorer = row.get("scorer")
+            if not scorer:
+                continue
+
+            cells = row.get("cells", [])
+            fpts = _to_float_or_none(cells[1]["content"]) if len(cells) > 1 else None
+            fpts_per_game = _to_float_or_none(cells[2]["content"]) if len(cells) > 2 else None
+            status_id = row.get("statusId")
+
+            players.append({
+                "name": normalize(scorer.get("name")),
+                "position": scorer.get("posShortNames"),
+                "real_team": scorer.get("teamShortName"),
+                "status": status_names.get(status_id, status_id),
+                "status_id": status_id,
+                "fpts": fpts,
+                "fpts_per_game": fpts_per_game
+            })
+
+    # Active players first, then reserves, then IR — status ids sort in that order;
+    # sort is stable so each group keeps the API's own fpts-ranked order.
+    players.sort(key=lambda p: p["status_id"] or "")
+    return players
+
+def _to_float_or_none(value):
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
 def get_standings(league_key):
     league_id = get_league_ids()[league_key]
     url = "https://www.fantrax.com/fxea/general/getStandings"
