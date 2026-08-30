@@ -4,11 +4,72 @@ import json
 import unicodedata
 from datetime import datetime, timezone
 
-LEAGUES = {
-    "premier_league": "34wnxersmc1y1272",
-    "championship": "d9ykwqkbmc1y029m",
-    "league_one": "jc4hm3twmc1xxwcv"
+# League keys are stable across seasons; the underlying Fantrax league IDs
+# are not (Fantrax issues a new leagueId each time a league renews). Rather
+# than hardcoding IDs here every season, they're resolved at runtime from
+# the commissioner's Fantrax Secret ID (Profile page, under the username).
+FANTRAX_SECRET_ID = os.environ.get("FANTRAX_SECRET_ID")
+
+LEAGUE_DISPLAY_NAMES = {
+    "premier_league": "Premier League",
+    "championship": "Championship",
+    "league_one": "League One"
 }
+
+_league_id_cache = None
+
+def _fetch_user_leagues(secret_id):
+    url = "https://www.fantrax.com/fxea/general/getLeagues"
+    response = requests.get(url, params={"userSecretId": secret_id}, headers={"User-Agent": "Mozilla/5.0"})
+    response.raise_for_status()
+    data = response.json()
+
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for value in data.values():
+            if isinstance(value, list):
+                return value
+    raise ValueError(f"Unexpected getLeagues response shape: {data!r}")
+
+def get_league_ids():
+    """Resolve league_key -> Fantrax leagueId via the Secret ID, caching the result."""
+    global _league_id_cache
+    if _league_id_cache is not None:
+        return _league_id_cache
+
+    if not FANTRAX_SECRET_ID:
+        raise RuntimeError(
+            "FANTRAX_SECRET_ID is not set. Find it on your Fantrax Profile page "
+            "(under your username) and set it as an environment variable."
+        )
+
+    leagues = _fetch_user_leagues(FANTRAX_SECRET_ID)
+    by_name = {}
+    for league in leagues:
+        name = league.get("leagueName") or league.get("name")
+        league_id = league.get("leagueId") or league.get("id")
+        if name and league_id:
+            by_name[normalize(name).lower()] = league_id
+
+    resolved = {}
+    missing = []
+    for league_key, display_name in LEAGUE_DISPLAY_NAMES.items():
+        league_id = by_name.get(display_name.lower())
+        if league_id:
+            resolved[league_key] = league_id
+        else:
+            missing.append(display_name)
+
+    if missing:
+        available = ", ".join(sorted(by_name.keys())) or "(none)"
+        raise ValueError(
+            f"Could not find league(s) {missing} in Fantrax account leagues. "
+            f"Leagues found for this Secret ID: {available}"
+        )
+
+    _league_id_cache = resolved
+    return _league_id_cache
 
 def normalize(s):
     return unicodedata.normalize('NFC', s.strip()) if s else s
@@ -75,7 +136,7 @@ def _extract_gameweek_end(gw_data):
     return max(end_candidates) if end_candidates else None
 
 def get_schedule(league_key):
-    league_id = LEAGUES[league_key]
+    league_id = get_league_ids()[league_key]
     url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"
     payload = json.dumps({
         "msgs": [{"method": "getStandings", "data": {"leagueId": league_id, "view": "SCHEDULE"}}],
@@ -90,7 +151,7 @@ def get_schedule(league_key):
     return response.json()["responses"][0]["data"]["tableList"]
 
 def get_standings(league_key):
-    league_id = LEAGUES[league_key]
+    league_id = get_league_ids()[league_key]
     url = "https://www.fantrax.com/fxea/general/getStandings"
     response = requests.get(url, params={"leagueId": league_id}, headers={"User-Agent": "Mozilla/5.0"})
     raw = response.json()
@@ -153,7 +214,7 @@ def get_team_id_map(league_key):
 
 def get_all_team_id_maps():
     combined = {}
-    for league_key in LEAGUES:
+    for league_key in LEAGUE_DISPLAY_NAMES:
         combined.update(get_team_id_map(league_key))
     return combined
 
@@ -275,7 +336,7 @@ def get_team_fixtures(league_key, team_id, count=5):
     }
 
 def get_public_team_url(league_key, team_id):
-    league_id = LEAGUES.get(league_key)
+    league_id = get_league_ids().get(league_key)
     if not league_id:
         return None
     return f"https://www.fantrax.com/fantasy/league/{league_id}/team/roster;teamId={team_id}"

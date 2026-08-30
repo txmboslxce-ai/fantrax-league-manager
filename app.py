@@ -1,7 +1,7 @@
 import os
 from flask import Flask, render_template, jsonify, request
 from fantrax import (
-    LEAGUES as FANTRAX_LEAGUE_IDS,
+    get_league_ids,
     get_standings,
     get_all_team_id_maps,
     get_team_fixtures,
@@ -103,11 +103,15 @@ def _save_rules_markdown(markdown_text):
 
 @app.route("/")
 def index():
+    try:
+        fantrax_league_ids = get_league_ids()
+    except Exception:
+        fantrax_league_ids = {}
     return render_template(
         "index.html",
         leagues=LEAGUES,
         months=MONTHS,
-        fantrax_league_ids=FANTRAX_LEAGUE_IDS
+        fantrax_league_ids=fantrax_league_ids
     )
 
 # ── STANDINGS ──────────────────────────────────────────────────────────────────
