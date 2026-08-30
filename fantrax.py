@@ -164,11 +164,20 @@ def get_schedule(league_key):
     response = requests.post(url, data=payload, headers=headers)
     return response.json()["responses"][0]["data"]["tableList"]
 
-def get_team_roster(league_key, team_id):
+# Fantrax's roster API reports each player's *current lineup slot* as posId on the
+# row (distinct from the player's own eligible positions) — this is what determines
+# where they line up on the pitch, since a flex-eligible player (e.g. D/M) is
+# assigned to exactly one slot at a time.
+SLOT_LABELS = {"704": "G", "703": "D", "702": "M", "701": "F"}
+
+def get_team_roster(league_key, team_id, period=None):
     league_id = get_league_ids()[league_key]
     url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"
+    roster_query = {"leagueId": league_id, "teamId": team_id, "view": "STATS"}
+    if period is not None:
+        roster_query["period"] = period
     payload = json.dumps({
-        "msgs": [{"method": "getTeamRosterInfo", "data": {"leagueId": league_id, "teamId": team_id, "view": "STATS"}}],
+        "msgs": [{"method": "getTeamRosterInfo", "data": roster_query}],
         "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "999.0.0"
     })
     headers = {
@@ -192,10 +201,13 @@ def get_team_roster(league_key, team_id):
             fpts = _to_float_or_none(cells[1]["content"]) if len(cells) > 1 else None
             fpts_per_game = _to_float_or_none(cells[2]["content"]) if len(cells) > 2 else None
             status_id = row.get("statusId")
+            slot_pos_id = row.get("posId")
 
             players.append({
                 "name": normalize(scorer.get("name")),
+                "short_name": normalize(scorer.get("shortName")) or normalize(scorer.get("name")),
                 "position": scorer.get("posShortNames"),
+                "slot": SLOT_LABELS.get(slot_pos_id, scorer.get("posShortNames")),
                 "real_team": scorer.get("teamShortName"),
                 "status": status_names.get(status_id, status_id),
                 "status_id": status_id,
@@ -206,7 +218,35 @@ def get_team_roster(league_key, team_id):
     # Active players first, then reserves, then IR — status ids sort in that order;
     # sort is stable so each group keeps the API's own fpts-ranked order.
     players.sort(key=lambda p: p["status_id"] or "")
-    return players
+    return {
+        "period": data.get("displayedSelections", {}).get("displayedPeriod"),
+        "players": players
+    }
+
+def get_gw_matches(league_key, gw):
+    schedule = get_schedule(league_key)
+    if gw < 1 or gw > len(schedule):
+        return []
+
+    gw_data = schedule[gw - 1]
+    matches = []
+    for row in gw_data.get("rows", []):
+        cells = row.get("cells", [])
+        if len(cells) < 4:
+            continue
+
+        away_score = float(cells[1]["content"]) if cells[1].get("content") else 0.0
+        home_score = float(cells[3]["content"]) if cells[3].get("content") else 0.0
+        matches.append({
+            "away_id": cells[0].get("teamId"),
+            "away": normalize(cells[0].get("content", "")),
+            "away_score": away_score,
+            "home_id": cells[2].get("teamId"),
+            "home": normalize(cells[2].get("content", "")),
+            "home_score": home_score,
+            "played": not (away_score == 0.0 and home_score == 0.0)
+        })
+    return matches
 
 def _to_float_or_none(value):
     try:

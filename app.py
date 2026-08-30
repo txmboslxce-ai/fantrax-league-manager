@@ -8,7 +8,8 @@ from fantrax import (
     get_public_team_url,
     get_league_for_id,
     get_schedule,
-    get_team_roster
+    get_team_roster,
+    get_gw_matches
 )
 from motm import calculate_motm, load_motm_config
 from cup import (
@@ -414,6 +415,30 @@ def api_current_gameweek():
                 "matches": matches
             }
         return jsonify({"success": True, "data": data})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/team/roster/<team_id>")
+def api_team_roster(team_id):
+    try:
+        period = request.args.get("period", type=int)
+        cup_config = load_cup_config()
+        league_key = get_league_for_id(team_id, cup_config)
+        if not league_key:
+            return jsonify({"success": False, "error": "Team not found"}), 404
+
+        roster = get_team_roster(league_key, team_id, period=period)
+        return jsonify({"success": True, "data": roster})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+# ── MATCHUPS ───────────────────────────────────────────────────────────────────
+
+@app.route("/api/matchups/<league_key>/<int:gw>")
+def api_matchups(league_key, gw):
+    try:
+        matches = get_gw_matches(league_key, gw)
+        return jsonify({"success": True, "data": matches})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 
