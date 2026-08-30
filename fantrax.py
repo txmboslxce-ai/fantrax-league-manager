@@ -52,19 +52,30 @@ def get_league_ids():
         if name and league_id:
             by_name[normalize(name).lower()] = league_id
 
+    # Fantrax appends a season suffix to the league name each renewal
+    # (e.g. "Premier League S12"), so match by prefix rather than exact name.
     resolved = {}
     missing = []
+    ambiguous = {}
     for league_key, display_name in LEAGUE_DISPLAY_NAMES.items():
-        league_id = by_name.get(display_name.lower())
-        if league_id:
-            resolved[league_key] = league_id
-        else:
+        prefix = display_name.lower()
+        matches = {name: lid for name, lid in by_name.items() if name.startswith(prefix)}
+        if len(matches) == 1:
+            resolved[league_key] = next(iter(matches.values()))
+        elif len(matches) == 0:
             missing.append(display_name)
+        else:
+            ambiguous[display_name] = sorted(matches.keys())
 
-    if missing:
+    if missing or ambiguous:
         available = ", ".join(sorted(by_name.keys())) or "(none)"
+        details = []
+        if missing:
+            details.append(f"not found: {missing}")
+        if ambiguous:
+            details.append(f"ambiguous (matched more than one league): {ambiguous}")
         raise ValueError(
-            f"Could not find league(s) {missing} in Fantrax account leagues. "
+            f"Could not resolve league(s) from Fantrax account leagues ({'; '.join(details)}). "
             f"Leagues found for this Secret ID: {available}"
         )
 
@@ -140,7 +151,10 @@ def get_schedule(league_key):
     url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"
     payload = json.dumps({
         "msgs": [{"method": "getStandings", "data": {"leagueId": league_id, "view": "SCHEDULE"}}],
-        "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "179.0.1"
+        # Fantrax's internal API rejects a client version below its current minimum
+        # with a STALE_CLIENT error. Rather than chase their real version number
+        # every time they ship a build, send one far ahead of it so this never goes stale.
+        "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "999.0.0"
     })
     headers = {
         "Content-Type": "text/plain",
