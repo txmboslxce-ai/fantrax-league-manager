@@ -9,7 +9,9 @@ from fantrax import (
     get_league_for_id,
     get_schedule,
     get_team_roster,
-    get_gw_matches
+    get_gw_matches,
+    load_gw_overrides,
+    set_gameweek_override
 )
 from motm import calculate_motm, load_motm_config
 from cup import (
@@ -439,6 +441,43 @@ def api_matchups(league_key, gw):
     try:
         matches = get_gw_matches(league_key, gw)
         return jsonify({"success": True, "data": matches})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/gameweek/overrides/<league_key>")
+def api_gameweek_overrides(league_key):
+    try:
+        overrides = load_gw_overrides()
+        return jsonify({"success": True, "data": overrides.get(league_key, [])})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/admin/gameweek/complete", methods=["POST"])
+def api_admin_gameweek_complete():
+    """Force a gameweek to be treated as finished for MOTM/cup purposes, bypassing
+    the automatic end-time + all-scores-posted checks. An escape hatch for when
+    Fantrax's own scheduled week window runs well past when the games that
+    actually matter have finished."""
+    try:
+        ok, err = _require_admin()
+        if not ok:
+            message, status = err
+            return jsonify({"success": False, "error": message}), status
+
+        payload = request.get_json(silent=True) or {}
+        league_key = payload.get("league_key")
+        gw = payload.get("gw")
+        complete = payload.get("complete", True)
+
+        if league_key not in LEAGUES:
+            return jsonify({"success": False, "error": "Invalid league_key"}), 400
+        try:
+            gw = int(gw)
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "error": "Invalid gw"}), 400
+
+        gws = set_gameweek_override(league_key, gw, complete=bool(complete))
+        return jsonify({"success": True, "data": {"league_key": league_key, "gameweeks": gws}})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 

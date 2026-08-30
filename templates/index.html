@@ -1308,6 +1308,7 @@
       <select id="matchups-gw" onchange="loadMatchups()">
         {% for gw in range(1, 39) %}<option value="{{ gw }}">Gameweek {{ gw }}</option>{% endfor %}
       </select>
+      <button id="matchups-gw-override-btn" class="btn btn-secondary" onclick="toggleGwOverride()" style="margin-left:auto">&nbsp;</button>
     </div>
     <div id="matchups-content"><div class="loading">Loading</div></div>
   </div>
@@ -2385,6 +2386,7 @@
   // ── MATCHUPS ─────────────────────────────────────────────────────────────────
   let matchupsInitialized = false;
   let currentMatchups = [];
+  let gwOverrideAdminKey = '';
   const matchupRosterCache = {};
 
   async function loadMatchups() {
@@ -2402,6 +2404,7 @@
     }
 
     const gw = gwSelect.value;
+    refreshGwOverrideButton(league, gw);
     const el = document.getElementById('matchups-content');
     el.innerHTML = '<div class="loading">Loading</div>';
     try {
@@ -2412,6 +2415,58 @@
       el.innerHTML = renderMatchups(json.data);
     } catch (e) {
       el.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+    }
+  }
+
+  async function refreshGwOverrideButton(league, gw) {
+    const btn = document.getElementById('matchups-gw-override-btn');
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/gameweek/overrides/${league}`);
+      const json = await res.json();
+      const isForced = json.success && json.data.includes(Number(gw));
+      btn.textContent = isForced ? '✓ Forced Complete — Undo' : 'Force GW Complete (Admin)';
+      btn.dataset.forced = isForced ? '1' : '';
+    } catch (e) {
+      btn.textContent = 'Force GW Complete (Admin)';
+      btn.dataset.forced = '';
+    }
+    btn.disabled = false;
+  }
+
+  async function toggleGwOverride() {
+    const league = document.getElementById('matchups-league').value;
+    const gw = document.getElementById('matchups-gw').value;
+    const btn = document.getElementById('matchups-gw-override-btn');
+    const isForced = btn.dataset.forced === '1';
+
+    const verb = isForced ? 'un-mark' : 'mark';
+    const consequence = isForced
+      ? 'MOTM and the cup will go back to deciding this gameweek automatically.'
+      : 'MOTM and the cup will treat every score in this gameweek as final, even if the automatic check would still call it in progress.';
+    if (!confirm(`${verb === 'mark' ? 'Force' : 'Un-force'} Gameweek ${gw} (${LEAGUE_LABELS[league]}) as complete?\n\n${consequence}`)) {
+      return;
+    }
+
+    if (!gwOverrideAdminKey) {
+      const key = prompt('Enter admin key');
+      if (!key) return;
+      gwOverrideAdminKey = key;
+    }
+
+    try {
+      const res = await fetch('/api/admin/gameweek/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Key': gwOverrideAdminKey },
+        body: JSON.stringify({ league_key: league, gw: Number(gw), complete: !isForced })
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Request failed');
+      await refreshGwOverrideButton(league, gw);
+      loadMatchups();
+    } catch (e) {
+      gwOverrideAdminKey = '';
+      alert(`Failed: ${e.message}`);
     }
   }
 

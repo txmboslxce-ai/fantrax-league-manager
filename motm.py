@@ -1,6 +1,6 @@
 import json
 from datetime import datetime, timezone
-from fantrax import get_schedule, extract_gameweek_end
+from fantrax import get_schedule, extract_gameweek_end, load_gw_overrides
 
 def load_motm_config():
     with open("config/motm.json") as f:
@@ -20,6 +20,7 @@ def calculate_motm(league_key, month, schedule=None):
     month_complete = True
 
     now_utc = datetime.now(timezone.utc)
+    overridden_gws = load_gw_overrides().get(league_key, [])
 
     for gw in gameweeks:
         gw_data = schedule[gw - 1]
@@ -68,10 +69,12 @@ def calculate_motm(league_key, month, schedule=None):
         # A gameweek isn't complete until its scheduled end time has passed
         # AND every match has actually posted a score — a delayed/postponed
         # match can still be sitting at 0-0 after the scheduled end time.
-        if gw_end is not None and now_utc < gw_end:
-            gw_complete = False
-        if not gw_complete:
-            month_complete = False
+        # An admin can force this via the gameweek override instead of waiting.
+        if gw not in overridden_gws:
+            if gw_end is not None and now_utc < gw_end:
+                gw_complete = False
+            if not gw_complete:
+                month_complete = False
 
     # Sort by points then PF
     ranked = sorted(team_stats.items(), key=lambda x: (x[1]["pts"], x[1]["pf"]), reverse=True)

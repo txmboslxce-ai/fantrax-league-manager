@@ -175,6 +175,7 @@ def get_team_roster(league_key, team_id, period=None):
         prev_fpts_by_scorer = _fpts_by_scorer(prev_data)
 
     players = []
+    unresolved_scorer_ids = set()
     for table in data.get("tables", []):
         for row in table.get("rows", []):
             scorer = row.get("scorer")
@@ -188,14 +189,9 @@ def get_team_roster(league_key, team_id, period=None):
             slot_pos_id = row.get("posId")
             scorer_id = scorer.get("scorerId")
 
-            gw_points = None
-            if period is not None and fpts is not None:
-                if displayed_period == 1:
-                    gw_points = fpts
-                else:
-                    prev_fpts = prev_fpts_by_scorer.get(scorer_id)
-                    if prev_fpts is not None:
-                        gw_points = round(fpts - prev_fpts, 2)
+            if period is not None and fpts is not None and displayed_period != 1:
+                if scorer_id not in prev_fpts_by_scorer:
+                    unresolved_scorer_ids.add(scorer_id)
 
             players.append({
                 "name": normalize(scorer.get("name")),
@@ -207,8 +203,35 @@ def get_team_roster(league_key, team_id, period=None):
                 "status_id": status_id,
                 "fpts": fpts,
                 "fpts_per_game": fpts_per_game,
-                "gw_points": gw_points
+                "_scorer_id": scorer_id
             })
+
+    # A player who was picked up onto this roster since last gameweek won't appear in
+    # *this team's* prior-period roster, but fpts is a real-world stat independent of
+    # fantasy ownership — so check every other team in the league for the same baseline
+    # before giving up on that player's weekly score.
+    if unresolved_scorer_ids and period is not None:
+        for other_team_id in get_team_id_map(league_key):
+            if not unresolved_scorer_ids or other_team_id == team_id:
+                continue
+            other_data = _request_team_roster(league_id, other_team_id, displayed_period - 1)
+            other_fpts = _fpts_by_scorer(other_data)
+            for scorer_id in list(unresolved_scorer_ids):
+                if scorer_id in other_fpts:
+                    prev_fpts_by_scorer[scorer_id] = other_fpts[scorer_id]
+                    unresolved_scorer_ids.discard(scorer_id)
+
+    for player in players:
+        scorer_id = player.pop("_scorer_id")
+        gw_points = None
+        if period is not None and player["fpts"] is not None:
+            if displayed_period == 1:
+                gw_points = player["fpts"]
+            else:
+                prev_fpts = prev_fpts_by_scorer.get(scorer_id)
+                if prev_fpts is not None:
+                    gw_points = round(player["fpts"] - prev_fpts, 2)
+        player["gw_points"] = gw_points
 
     # Active players first, then reserves, then IR — status ids sort in that order;
     # sort is stable so each group keeps the API's own fpts-ranked order.
@@ -342,7 +365,37 @@ def get_score_by_id(team_id, gw, league_key):
             return float(cells[3]["content"]) if cells[3]["content"] else 0.0
     return None
 
+GW_OVERRIDES_FILE = "config/gw_overrides.json"
+
+def load_gw_overrides():
+    if not os.path.exists(GW_OVERRIDES_FILE):
+        return {}
+    with open(GW_OVERRIDES_FILE) as f:
+        return json.load(f)
+
+def save_gw_overrides(overrides):
+    with open(GW_OVERRIDES_FILE, "w") as f:
+        json.dump(overrides, f, indent=2)
+
+def set_gameweek_override(league_key, gw, complete=True):
+    """Admin-forced gameweek completion — an escape hatch for when the automatic
+    checks (scheduled end time + all scores posted) are being too conservative,
+    e.g. Fantrax's own week-long window runs well past when the games that
+    actually matter have finished."""
+    overrides = load_gw_overrides()
+    gws = set(overrides.get(league_key, []))
+    if complete:
+        gws.add(gw)
+    else:
+        gws.discard(gw)
+    overrides[league_key] = sorted(gws)
+    save_gw_overrides(overrides)
+    return overrides[league_key]
+
 def is_gameweek_complete(league_key, gw):
+    if gw in load_gw_overrides().get(league_key, []):
+        return True
+
     schedule = get_schedule(league_key)
     gw_data = schedule[gw - 1]
 
