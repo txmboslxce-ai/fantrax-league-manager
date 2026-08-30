@@ -1577,14 +1577,22 @@
       }
 
       const roundName = cupRoundJson.success ? cupRoundJson.data : 'groups';
-      cupTitleEl.textContent = `Latest Round: ${formatRoundLabel(roundName)}`;
-      try {
-        const roundRes = await fetch(`/api/cup/round/${roundName}`);
-        const roundJson = await roundRes.json();
-        if (!roundJson.success) throw new Error(roundJson.error || 'Failed to load round');
-        cupEl.innerHTML = renderHomeCup(roundJson.data || []);
-      } catch (e) {
-        cupEl.innerHTML = `<div class="error">Error loading latest cup round: ${e.message}</div>`;
+      if (roundName === 'groups') {
+        // The group stage isn't a head-to-head bracket round, and "groups" is also
+        // what get_current_round() falls back to before any draw has happened at all —
+        // so there's nothing to fetch from /api/cup/round here yet either way.
+        cupTitleEl.textContent = 'League Cup';
+        cupEl.innerHTML = '<div class="empty" style="padding:0.9rem 0">Cup draw yet to take place</div>';
+      } else {
+        cupTitleEl.textContent = `Latest Round: ${formatRoundLabel(roundName)}`;
+        try {
+          const roundRes = await fetch(`/api/cup/round/${roundName}`);
+          const roundJson = await roundRes.json();
+          if (!roundJson.success) throw new Error(roundJson.error || 'Failed to load round');
+          cupEl.innerHTML = renderHomeCup(roundJson.data || []);
+        } catch (e) {
+          cupEl.innerHTML = `<div class="error">Error loading latest cup round: ${e.message}</div>`;
+        }
       }
 
       homeLoaded = true;
