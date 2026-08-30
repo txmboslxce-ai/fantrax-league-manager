@@ -2325,7 +2325,8 @@
   }
 
   // ── PITCH VIEW ───────────────────────────────────────────────────────────────
-  function renderPitch(players) {
+  function renderPitch(players, opts) {
+    const weekly = !!(opts && opts.weekly);
     players = players || [];
     const active = players.filter(p => p.status_id === '1');
     const bench = players.filter(p => p.status_id !== '1');
@@ -2333,11 +2334,11 @@
     active.forEach(p => { (bySlot[p.slot] || (bySlot[p.slot] = [])).push(p); });
 
     const pitchRow = slotPlayers => slotPlayers.length
-      ? `<div class="pitch-row">${slotPlayers.map(pitchPlayerChip).join('')}</div>`
+      ? `<div class="pitch-row">${slotPlayers.map(p => pitchPlayerChip(p, weekly)).join('')}</div>`
       : `<div class="pitch-row"><span class="pitch-empty">—</span></div>`;
 
     const benchHtml = bench.length
-      ? bench.map(benchPlayerChip).join('')
+      ? bench.map(p => benchPlayerChip(p, weekly)).join('')
       : '<div class="pitch-empty">No bench players</div>';
 
     return `
@@ -2351,16 +2352,21 @@
     `;
   }
 
-  function pitchPlayerChip(p) {
-    const meta = [p.real_team, p.fpts != null ? p.fpts.toFixed(1) : null].filter(Boolean).join(' · ');
+  function pitchPlayerChip(p, weekly) {
+    const statLine = weekly
+      ? (p.gw_points != null ? `${p.gw_points.toFixed(1)} pts this GW` : 'No score yet')
+      : [p.fpts != null ? p.fpts.toFixed(1) + ' pts' : null, p.fpts_per_game != null ? p.fpts_per_game.toFixed(1) + '/gm' : null].filter(Boolean).join(' · ');
     return `<div class="pitch-player">
       <div class="pitch-player-name">${p.short_name || p.name}</div>
-      <div class="pitch-player-meta">${meta}</div>
+      <div class="pitch-player-meta">${p.real_team || ''}</div>
+      <div class="pitch-player-meta">${statLine}</div>
     </div>`;
   }
 
-  function benchPlayerChip(p) {
-    const meta = [p.position, p.real_team].filter(Boolean).join(' · ');
+  function benchPlayerChip(p, weekly) {
+    const meta = weekly
+      ? [p.position, p.gw_points != null ? p.gw_points.toFixed(1) + ' pts' : null].filter(Boolean).join(' · ')
+      : [p.position, p.real_team].filter(Boolean).join(' · ');
     return `<div class="bench-player">
       ${rosterStatusBadge(p.status)}
       <span>${p.short_name || p.name}</span>
@@ -2370,6 +2376,7 @@
 
   // ── MATCHUPS ─────────────────────────────────────────────────────────────────
   let matchupsInitialized = false;
+  let currentMatchups = [];
   const matchupRosterCache = {};
 
   async function loadMatchups() {
@@ -2393,6 +2400,7 @@
       const res = await fetch(`/api/matchups/${league}/${gw}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
+      currentMatchups = json.data;
       el.innerHTML = renderMatchups(json.data);
     } catch (e) {
       el.innerHTML = `<div class="error">Error: ${e.message}</div>`;
@@ -2401,14 +2409,13 @@
 
   function renderMatchups(matches) {
     if (!matches.length) return '<div class="empty" style="padding:1rem">No matches this gameweek</div>';
-    const gw = document.getElementById('matchups-gw').value;
     return matches.map((m, idx) => {
       const id = `matchup-${idx}`;
       const homeScore = m.played ? formatScore(m.home_score) : '-';
       const awayScore = m.played ? formatScore(m.away_score) : '-';
       return `
         <div class="matchup-card">
-          <div class="matchup-head" onclick="toggleMatchup('${id}', ${gw}, '${m.home_id}', '${m.away_id}')">
+          <div class="matchup-head" onclick="toggleMatchup(${idx})">
             <div class="matchup-teams">
               <span>${m.home}</span>
               <span class="matchup-score">${homeScore} - ${awayScore}</span>
@@ -2431,7 +2438,10 @@
     return json.data;
   }
 
-  async function toggleMatchup(id, gw, homeId, awayId) {
+  async function toggleMatchup(idx) {
+    const m = currentMatchups[idx];
+    const id = `matchup-${idx}`;
+    const gw = document.getElementById('matchups-gw').value;
     const caret = document.getElementById(`${id}-caret`);
     const detail = document.getElementById(`${id}-detail`);
     const isOpen = detail.classList.contains('open');
@@ -2447,18 +2457,18 @@
     detail.innerHTML = '<div class="loading">Loading</div>';
     try {
       const [home, away] = await Promise.all([
-        fetchTeamRosterForPeriod(homeId, gw),
-        fetchTeamRosterForPeriod(awayId, gw)
+        fetchTeamRosterForPeriod(m.home_id, gw),
+        fetchTeamRosterForPeriod(m.away_id, gw)
       ]);
       detail.innerHTML = `
         <div class="matchup-pitches">
           <div>
-            <div class="matchup-pitch-title">Home</div>
-            ${renderPitch(home.players)}
+            <div class="matchup-pitch-title">${m.home}</div>
+            ${renderPitch(home.players, { weekly: true })}
           </div>
           <div>
-            <div class="matchup-pitch-title">Away</div>
-            ${renderPitch(away.players)}
+            <div class="matchup-pitch-title">${m.away}</div>
+            ${renderPitch(away.players, { weekly: true })}
           </div>
         </div>`;
       detail.dataset.loaded = '1';

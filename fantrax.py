@@ -170,9 +170,7 @@ def get_schedule(league_key):
 # assigned to exactly one slot at a time.
 SLOT_LABELS = {"704": "G", "703": "D", "702": "M", "701": "F"}
 
-def get_team_roster(league_key, team_id, period=None):
-    league_id = get_league_ids()[league_key]
-    url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"
+def _request_team_roster(league_id, team_id, period=None):
     roster_query = {"leagueId": league_id, "teamId": team_id, "view": "STATS"}
     if period is not None:
         roster_query["period"] = period
@@ -185,10 +183,36 @@ def get_team_roster(league_key, team_id, period=None):
         "User-Agent": "Mozilla/5.0",
         "Referer": f"https://www.fantrax.com/fantasy/league/{league_id}/team/roster;teamId={team_id}"
     }
-    response = requests.post(url, data=payload, headers=headers)
-    data = response.json()["responses"][0]["data"]
+    response = requests.post(f"https://www.fantrax.com/fxpa/req?leagueId={league_id}", data=payload, headers=headers)
+    return response.json()["responses"][0]["data"]
+
+def _fpts_by_scorer(data):
+    fpts_by_scorer = {}
+    for table in data.get("tables", []):
+        for row in table.get("rows", []):
+            scorer = row.get("scorer")
+            scorer_id = scorer.get("scorerId") if scorer else None
+            if not scorer_id:
+                continue
+            cells = row.get("cells", [])
+            fpts_by_scorer[scorer_id] = _to_float_or_none(cells[1]["content"]) if len(cells) > 1 else None
+    return fpts_by_scorer
+
+def get_team_roster(league_key, team_id, period=None):
+    league_id = get_league_ids()[league_key]
+    data = _request_team_roster(league_id, team_id, period)
 
     status_names = {s["id"]: s["name"] for s in data.get("miscData", {}).get("statusTotals", [])}
+    displayed_period = data.get("displayedSelections", {}).get("displayedPeriod")
+
+    # The roster API only reports cumulative season-to-date points, not a single
+    # gameweek's score. When a specific period is requested (e.g. for the Matchups
+    # page), pull the prior gameweek's cumulative total too, so that week's score
+    # can be derived as the difference between the two.
+    prev_fpts_by_scorer = {}
+    if period is not None and displayed_period and displayed_period > 1:
+        prev_data = _request_team_roster(league_id, team_id, displayed_period - 1)
+        prev_fpts_by_scorer = _fpts_by_scorer(prev_data)
 
     players = []
     for table in data.get("tables", []):
@@ -202,6 +226,16 @@ def get_team_roster(league_key, team_id, period=None):
             fpts_per_game = _to_float_or_none(cells[2]["content"]) if len(cells) > 2 else None
             status_id = row.get("statusId")
             slot_pos_id = row.get("posId")
+            scorer_id = scorer.get("scorerId")
+
+            gw_points = None
+            if period is not None and fpts is not None:
+                if displayed_period == 1:
+                    gw_points = fpts
+                else:
+                    prev_fpts = prev_fpts_by_scorer.get(scorer_id)
+                    if prev_fpts is not None:
+                        gw_points = round(fpts - prev_fpts, 2)
 
             players.append({
                 "name": normalize(scorer.get("name")),
@@ -212,14 +246,15 @@ def get_team_roster(league_key, team_id, period=None):
                 "status": status_names.get(status_id, status_id),
                 "status_id": status_id,
                 "fpts": fpts,
-                "fpts_per_game": fpts_per_game
+                "fpts_per_game": fpts_per_game,
+                "gw_points": gw_points
             })
 
     # Active players first, then reserves, then IR — status ids sort in that order;
     # sort is stable so each group keeps the API's own fpts-ranked order.
     players.sort(key=lambda p: p["status_id"] or "")
     return {
-        "period": data.get("displayedSelections", {}).get("displayedPeriod"),
+        "period": displayed_period,
         "players": players
     }
 
