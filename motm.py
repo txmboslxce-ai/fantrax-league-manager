@@ -1,71 +1,10 @@
 import json
 from datetime import datetime, timezone
-from fantrax import get_schedule
+from fantrax import get_schedule, extract_gameweek_end
 
 def load_motm_config():
     with open("config/motm.json") as f:
         return json.load(f)
-
-def _parse_datetime(value):
-    if value is None:
-        return None
-
-    if isinstance(value, (int, float)):
-        # Fantrax-style epochs may be milliseconds.
-        ts = value / 1000 if value > 10_000_000_000 else value
-        try:
-            return datetime.fromtimestamp(ts, tz=timezone.utc)
-        except (ValueError, OSError):
-            return None
-
-    if isinstance(value, str):
-        raw = value.strip()
-        if not raw:
-            return None
-
-        if raw.isdigit():
-            return _parse_datetime(int(raw))
-
-        iso = raw.replace("Z", "+00:00")
-        try:
-            dt = datetime.fromisoformat(iso)
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-        except ValueError:
-            pass
-
-        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
-            try:
-                dt = datetime.strptime(raw, fmt)
-                return dt.replace(tzinfo=timezone.utc)
-            except ValueError:
-                continue
-
-    return None
-
-def _extract_gameweek_end(gw_data):
-    end_candidates = []
-
-    def walk(node):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                lower = key.lower()
-                likely_end = (
-                    lower in {"enddate", "end_date", "endtime", "end_time", "end"}
-                    or ("end" in lower and ("date" in lower or "time" in lower))
-                    or "scoringperiodend" in lower
-                )
-                if likely_end:
-                    parsed = _parse_datetime(value)
-                    if parsed:
-                        end_candidates.append(parsed)
-                if isinstance(value, (dict, list)):
-                    walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-
-    walk(gw_data)
-    return max(end_candidates) if end_candidates else None
 
 def calculate_motm(league_key, month, schedule=None):
     config = load_motm_config()
@@ -85,7 +24,7 @@ def calculate_motm(league_key, month, schedule=None):
     for gw in gameweeks:
         gw_data = schedule[gw - 1]
         gw_complete = True
-        gw_end = _extract_gameweek_end(gw_data)
+        gw_end = extract_gameweek_end(gw_data)
         for row in gw_data["rows"]:
             cells = row["cells"]
             away_id = cells[0].get("teamId") or cells[0]["content"]

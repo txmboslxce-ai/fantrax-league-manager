@@ -1,8 +1,9 @@
 import os
+import re
 import requests
 import json
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 # League keys are stable across seasons; the underlying Fantrax league IDs
 # are not (Fantrax issues a new leagueId each time a league renews). Rather
@@ -85,66 +86,25 @@ def get_league_ids():
 def normalize(s):
     return unicodedata.normalize('NFC', s.strip()) if s else s
 
-def _parse_datetime(value):
-    if value is None:
+def extract_gameweek_end(gw_data):
+    """The gameweek's real end date only exists as a human-readable range inside
+    subCaption (e.g. "(Fri Aug 21, 2026 - Thu Aug 27, 2026)") — Fantrax's schedule
+    payload has no discrete end-date field, so scanning dict keys for one (the old
+    approach) always came up empty. Returns the start of the day *after* the listed
+    end date, as a buffer against timezone differences and late kickoffs that day.
+    """
+    sub_caption = gw_data.get("subCaption") or ""
+    match = re.search(r"-\s*\w+\s+([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})", sub_caption)
+    if not match:
         return None
 
-    if isinstance(value, (int, float)):
-        # Fantrax-style epochs may be milliseconds.
-        ts = value / 1000 if value > 10_000_000_000 else value
-        try:
-            return datetime.fromtimestamp(ts, tz=timezone.utc)
-        except (ValueError, OSError):
-            return None
+    month_name, day, year = match.groups()
+    try:
+        end_date = datetime.strptime(f"{month_name} {day} {year}", "%b %d %Y")
+    except ValueError:
+        return None
 
-    if isinstance(value, str):
-        raw = value.strip()
-        if not raw:
-            return None
-
-        if raw.isdigit():
-            return _parse_datetime(int(raw))
-
-        iso = raw.replace("Z", "+00:00")
-        try:
-            dt = datetime.fromisoformat(iso)
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-        except ValueError:
-            pass
-
-        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
-            try:
-                dt = datetime.strptime(raw, fmt)
-                return dt.replace(tzinfo=timezone.utc)
-            except ValueError:
-                continue
-
-    return None
-
-def _extract_gameweek_end(gw_data):
-    end_candidates = []
-
-    def walk(node):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                lower = key.lower()
-                likely_end = (
-                    lower in {"enddate", "end_date", "endtime", "end_time", "end"}
-                    or ("end" in lower and ("date" in lower or "time" in lower))
-                    or "scoringperiodend" in lower
-                )
-                if likely_end:
-                    parsed = _parse_datetime(value)
-                    if parsed:
-                        end_candidates.append(parsed)
-                if isinstance(value, (dict, list)):
-                    walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-
-    walk(gw_data)
-    return max(end_candidates) if end_candidates else None
+    return (end_date + timedelta(days=1)).replace(tzinfo=timezone.utc)
 
 def get_schedule(league_key):
     league_id = get_league_ids()[league_key]
@@ -390,7 +350,7 @@ def is_gameweek_complete(league_key, gw):
     # (when known) AND every match has actually posted a score — a
     # delayed/postponed match can still be sitting at 0-0 after the
     # scheduled end time, so time alone isn't sufficient.
-    end_time = _extract_gameweek_end(gw_data)
+    end_time = extract_gameweek_end(gw_data)
     if end_time is not None and datetime.now(timezone.utc) < end_time:
         return False
 
