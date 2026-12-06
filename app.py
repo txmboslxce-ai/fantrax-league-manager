@@ -13,7 +13,7 @@ from fantrax import (
     load_gw_overrides,
     set_gameweek_override
 )
-from motm import calculate_motm, load_motm_config
+from motm import calculate_motm, load_motm_config, get_current_motm_month
 from cup import (
     load_cup_config,
     save_cup_config,
@@ -151,6 +151,15 @@ def api_teams():
         return jsonify({"success": False, "error": str(e)})
 
 # ── MOTM ───────────────────────────────────────────────────────────────────────
+
+@app.route("/api/motm/current")
+def api_motm_current():
+    try:
+        # All three leagues share the PL calendar, so one league's schedule decides it.
+        month = get_current_motm_month("premier_league")
+        return jsonify({"success": True, "data": {"month": month}})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
 
 @app.route("/api/motm/<league_key>/<path:month>")
 def api_motm(league_key, month):

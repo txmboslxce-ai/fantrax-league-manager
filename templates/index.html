@@ -1351,10 +1351,11 @@
   const CUP_REFRESH_MS = 60000;
 
   // ── MONTH END DATES ──────────────────────────────────────────────────────────
+  // Fallback only: the API's month_complete (based on the gameweeks) is what's used.
   const MONTH_END = {
-    "Aug/Sept":"2026-09-17", October:"2026-10-22", November:"2026-11-30",
-    December:"2026-12-31", January:"2027-02-04", February:"2027-03-01",
-    March:"2027-04-08", April:"2027-04-29", May:"2027-05-30"
+    "Aug/Sept":"2026-09-21", October:"2026-11-02", November:"2026-11-30",
+    December:"2027-01-01", January:"2027-02-01", February:"2027-03-01",
+    March:"2027-04-01", April:"2027-05-01", May:"2027-05-31"
   };
 
   function isMonthComplete(month) {
@@ -1455,10 +1456,25 @@
     return fixed.endsWith('00') ? n.toFixed(0) : fixed.replace(/0$/, '');
   }
 
-  function getCurrentMOTMMonth() {
+  function getCalendarMOTMMonth() {
     const nowMonth = new Date().toLocaleString('en-US', { month: 'long' });
     if (nowMonth === 'August' || nowMonth === 'September') return 'Aug/Sept';
     return MOTM_MONTHS.includes(nowMonth) ? nowMonth : 'May';
+  }
+
+  // The current MOTM month follows the gameweeks (first unfinished GW), not the
+  // calendar — e.g. a midweek round on Dec 1 belongs to December, and a month
+  // stays current until its last gameweek is done. Falls back to the calendar.
+  let currentMOTMMonthPromise = null;
+  function getCurrentMOTMMonth() {
+    if (!currentMOTMMonthPromise) {
+      currentMOTMMonthPromise = fetch('/api/motm/current')
+        .then(r => r.json())
+        .then(json => (json.success && MOTM_MONTHS.includes(json.data.month))
+          ? json.data.month : getCalendarMOTMMonth())
+        .catch(() => getCalendarMOTMMonth());
+    }
+    return currentMOTMMonthPromise;
   }
 
   function teamLink(label, teamId) {
@@ -1539,7 +1555,7 @@
       gwEl.innerHTML = '<div class="loading">Loading</div>';
     }
 
-    const month = getCurrentMOTMMonth();
+    const month = await getCurrentMOTMMonth();
     motmMonthEl.textContent = month;
 
     try {
@@ -1914,7 +1930,12 @@
   }
 
   // ── MOTM ─────────────────────────────────────────────────────────────────────
+  let motmMonthDefaulted = false;
   async function loadMOTM() {
+    if (!motmMonthDefaulted) {
+      motmMonthDefaulted = true;
+      document.getElementById('motm-month').value = await getCurrentMOTMMonth();
+    }
     const league = document.getElementById('motm-league').value;
     const month  = document.getElementById('motm-month').value;
     const el     = document.getElementById('motm-content');
@@ -1979,7 +2000,7 @@
 
     return `${banner}
       <div class="table-wrap">
-        <div class="table-title">Gameweeks: ${data.gameweeks.join(', ')}</div>
+        <div class="table-title">Gameweeks: ${data.gameweeks.join(', ')}${data.start_date && data.end_date ? ` (${data.start_date} – ${data.end_date})` : ''}</div>
         <div class="table-scroll"><table>
           <thead><tr>
             <th>#</th><th>Team</th>
