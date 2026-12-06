@@ -106,6 +106,17 @@ def extract_gameweek_end(gw_data):
 
     return (end_date + timedelta(days=1)).replace(tzinfo=timezone.utc)
 
+def extract_gameweek_dates(gw_data):
+    """Return (start, end) as "Mon D" strings from subCaption, or (None, None)."""
+    sub_caption = gw_data.get("subCaption") or ""
+    match = re.search(
+        r"\w+\s+([A-Za-z]+\s+\d{1,2}),\s*\d{4}\s*-\s*\w+\s+([A-Za-z]+\s+\d{1,2}),\s*\d{4}",
+        sub_caption,
+    )
+    if not match:
+        return None, None
+    return match.group(1), match.group(2)
+
 def get_schedule(league_key):
     league_id = get_league_ids()[league_key]
     url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"

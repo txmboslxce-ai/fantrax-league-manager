@@ -1,10 +1,70 @@
 import json
 from datetime import datetime, timezone
-from fantrax import get_schedule, extract_gameweek_end, load_gw_overrides
+from fantrax import get_schedule, extract_gameweek_end, extract_gameweek_dates, load_gw_overrides
+
+TOTAL_GAMEWEEKS = 38
+MIN_GAMEWEEKS_PER_MONTH = 3
+
+def validate_motm_config(config):
+    """Every gameweek must belong to exactly one month, and each month needs at
+    least MIN_GAMEWEEKS_PER_MONTH gameweeks. Catches a stale or hand-edited
+    config (e.g. a gameweek silently left out) before it produces wrong winners."""
+    problems = []
+    seen = {}
+    for month, gws in config.items():
+        if len(gws) < MIN_GAMEWEEKS_PER_MONTH:
+            problems.append(f"{month} has only {len(gws)} gameweek(s)")
+        for gw in gws:
+            if gw in seen:
+                problems.append(f"GW{gw} is in both {seen[gw]} and {month}")
+            seen[gw] = month
+    missing = [gw for gw in range(1, TOTAL_GAMEWEEKS + 1) if gw not in seen]
+    if missing:
+        problems.append(f"gameweeks not assigned to any month: {missing}")
+    extra = sorted(gw for gw in seen if not 1 <= gw <= TOTAL_GAMEWEEKS)
+    if extra:
+        problems.append(f"gameweeks out of range: {extra}")
+    if problems:
+        raise ValueError("Invalid config/motm.json: " + "; ".join(problems))
 
 def load_motm_config():
     with open("config/motm.json") as f:
-        return json.load(f)
+        config = json.load(f)
+    validate_motm_config(config)
+    return config
+
+def _gameweek_finished(gw, gw_data, now_utc, overridden_gws):
+    if gw in overridden_gws:
+        return True
+    gw_end = extract_gameweek_end(gw_data)
+    if gw_end is not None and now_utc < gw_end:
+        return False
+    for row in gw_data.get("rows", []):
+        cells = row.get("cells", [])
+        if len(cells) < 4:
+            return False
+        try:
+            if float(cells[1]["content"] or 0) == 0.0 and float(cells[3]["content"] or 0) == 0.0:
+                return False
+        except ValueError:
+            return False
+    return True
+
+def get_current_motm_month(league_key, schedule=None):
+    """The month the league is currently playing: the month that holds the first
+    gameweek not yet finished. Once the season is over, the last month."""
+    config = load_motm_config()
+    if schedule is None:
+        schedule = get_schedule(league_key)
+    now_utc = datetime.now(timezone.utc)
+    overridden_gws = load_gw_overrides().get(league_key, [])
+    month_by_gw = {gw: month for month, gws in config.items() for gw in gws}
+    for gw in sorted(month_by_gw):
+        if gw > len(schedule):
+            break
+        if not _gameweek_finished(gw, schedule[gw - 1], now_utc, overridden_gws):
+            return month_by_gw[gw]
+    return list(config.keys())[-1]
 
 def calculate_motm(league_key, month, schedule=None):
     config = load_motm_config()
@@ -79,10 +139,15 @@ def calculate_motm(league_key, month, schedule=None):
     # Sort by points then PF
     ranked = sorted(team_stats.items(), key=lambda x: (x[1]["pts"], x[1]["pf"]), reverse=True)
 
+    first_start, _ = extract_gameweek_dates(schedule[gameweeks[0] - 1])
+    _, last_end = extract_gameweek_dates(schedule[gameweeks[-1] - 1])
+
     return {
         "month": month,
         "league": league_key,
         "gameweeks": gameweeks,
+        "start_date": first_start,
+        "end_date": last_end,
         "month_complete": month_complete,
         "results": [
             {
