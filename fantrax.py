@@ -5,11 +5,13 @@ import json
 import unicodedata
 from datetime import datetime, timezone, timedelta
 
-# League keys are stable across seasons; the underlying Fantrax league IDs
-# are not (Fantrax issues a new leagueId each time a league renews). Rather
-# than hardcoding IDs here every season, they're resolved at runtime from
-# the commissioner's Fantrax Secret ID (Profile page, under the username).
-FANTRAX_SECRET_ID = os.environ.get("FANTRAX_SECRET_ID")
+# League keys are stable across seasons; the underlying Fantrax league IDs are
+# not (Fantrax issues a new leagueId each time a league renews), so update
+# config/leagues.json every season. Each value is the ID from the league's URL
+# (fantrax.com/fantasy/league/<ID>/...) or the whole URL. IDs used to be looked up
+# through Fantrax's public "fxea" API, but since December 2026 that API rejects
+# any request without an approved API key.
+LEAGUES_FILE = "config/leagues.json"
 
 LEAGUE_DISPLAY_NAMES = {
     "premier_league": "Premier League",
@@ -17,71 +19,53 @@ LEAGUE_DISPLAY_NAMES = {
     "league_one": "League One"
 }
 
-_league_id_cache = None
-
-def _fetch_user_leagues(secret_id):
-    url = "https://www.fantrax.com/fxea/general/getLeagues"
-    response = requests.get(url, params={"userSecretId": secret_id}, headers={"User-Agent": "Mozilla/5.0"})
-    response.raise_for_status()
-    data = response.json()
-
-    if isinstance(data, list):
-        return data
-    if isinstance(data, dict):
-        for value in data.values():
-            if isinstance(value, list):
-                return value
-    raise ValueError(f"Unexpected getLeagues response shape: {data!r}")
-
 def get_league_ids():
-    """Resolve league_key -> Fantrax leagueId via the Secret ID, caching the result."""
-    global _league_id_cache
-    if _league_id_cache is not None:
-        return _league_id_cache
+    """league_key -> Fantrax leagueId, for every league that has been configured."""
+    with open(LEAGUES_FILE) as f:
+        configured = json.load(f)
+    league_ids = {}
+    for league_key in LEAGUE_DISPLAY_NAMES:
+        value = (configured.get(league_key) or "").strip()
+        match = re.search(r"/league/([^/;?#]+)", value)
+        league_id = match.group(1) if match else value
+        if league_id:
+            league_ids[league_key] = league_id
+    return league_ids
 
-    if not FANTRAX_SECRET_ID:
-        raise RuntimeError(
-            "FANTRAX_SECRET_ID is not set. Find it on your Fantrax Profile page "
-            "(under your username) and set it as an environment variable."
-        )
+def get_league_id(league_key):
+    league_id = get_league_ids().get(league_key)
+    if not league_id:
+        name = LEAGUE_DISPLAY_NAMES.get(league_key, league_key)
+        raise RuntimeError(f"No Fantrax league ID set for {name} in {LEAGUES_FILE}")
+    return league_id
 
-    leagues = _fetch_user_leagues(FANTRAX_SECRET_ID)
-    by_name = {}
-    for league in leagues:
-        name = league.get("leagueName") or league.get("name")
-        league_id = league.get("leagueId") or league.get("id")
-        if name and league_id:
-            by_name[normalize(name).lower()] = league_id
-
-    # Fantrax appends a season suffix to the league name each renewal
-    # (e.g. "Premier League S12"), so match by prefix rather than exact name.
-    resolved = {}
-    missing = []
-    ambiguous = {}
-    for league_key, display_name in LEAGUE_DISPLAY_NAMES.items():
-        prefix = display_name.lower()
-        matches = {name: lid for name, lid in by_name.items() if name.startswith(prefix)}
-        if len(matches) == 1:
-            resolved[league_key] = next(iter(matches.values()))
-        elif len(matches) == 0:
-            missing.append(display_name)
-        else:
-            ambiguous[display_name] = sorted(matches.keys())
-
-    if missing or ambiguous:
-        available = ", ".join(sorted(by_name.keys())) or "(none)"
-        details = []
-        if missing:
-            details.append(f"not found: {missing}")
-        if ambiguous:
-            details.append(f"ambiguous (matched more than one league): {ambiguous}")
-        raise ValueError(
-            f"Could not resolve league(s) from Fantrax account leagues ({'; '.join(details)}). "
-            f"Leagues found for this Secret ID: {available}"
-        )
-
-    _league_id_cache = resolved
-    return _league_id_cache
+def _fxpa_request(league_id, method, referer_path, **query):
+    """Call the API behind Fantrax's own web pages and return the response data."""
+    payload = json.dumps({
+        "msgs": [{"method": method, "data": {"leagueId": league_id, **query}}],
+        # Fantrax's internal API rejects a client version below its current minimum
+        # with a STALE_CLIENT error. Rather than chase their real version number
+        # every time they ship a build, send one far ahead of it so this never goes stale.
+        "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "999.0.0"
+    })
+    headers = {
+        "Content-Type": "text/plain",
+        "User-Agent": "Mozilla/5.0",
+        "Referer": f"https://www.fantrax.com/fantasy/league/{league_id}/{referer_path}"
+    }
+    response = requests.post(
+        "https://www.fantrax.com/fxpa/req",
+        params={"leagueId": league_id}, data=payload, headers=headers, timeout=30
+    )
+    response.raise_for_status()
+    body = response.json()
+    result = (body.get("responses") or [{}])[0]
+    # Fantrax reports failures with HTTP 200 and a pageError instead of data.
+    if "data" not in result:
+        error = result.get("pageError") or body.get("pageError") or {}
+        reason = error.get("title") or error.get("text") or error.get("code") or "no data returned"
+        raise RuntimeError(f"Fantrax {method} failed for league {league_id}: {reason}")
+    return result["data"]
 
 def normalize(s):
     return unicodedata.normalize('NFC', s.strip()) if s else s
@@ -118,22 +102,10 @@ def extract_gameweek_dates(gw_data):
     return match.group(1), match.group(2)
 
 def get_schedule(league_key):
-    league_id = get_league_ids()[league_key]
-    url = f"https://www.fantrax.com/fxpa/req?leagueId={league_id}"
-    payload = json.dumps({
-        "msgs": [{"method": "getStandings", "data": {"leagueId": league_id, "view": "SCHEDULE"}}],
-        # Fantrax's internal API rejects a client version below its current minimum
-        # with a STALE_CLIENT error. Rather than chase their real version number
-        # every time they ship a build, send one far ahead of it so this never goes stale.
-        "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "999.0.0"
-    })
-    headers = {
-        "Content-Type": "text/plain",
-        "User-Agent": "Mozilla/5.0",
-        "Referer": f"https://www.fantrax.com/fantasy/league/{league_id}/standings;view=SCHEDULE"
-    }
-    response = requests.post(url, data=payload, headers=headers)
-    return response.json()["responses"][0]["data"]["tableList"]
+    data = _fxpa_request(
+        get_league_id(league_key), "getStandings", "standings;view=SCHEDULE", view="SCHEDULE"
+    )
+    return data["tableList"]
 
 # Fantrax's roster API reports each player's *current lineup slot* as posId on the
 # row (distinct from the player's own eligible positions) — this is what determines
@@ -142,20 +114,10 @@ def get_schedule(league_key):
 SLOT_LABELS = {"704": "G", "703": "D", "702": "M", "701": "F"}
 
 def _request_team_roster(league_id, team_id, period=None):
-    roster_query = {"leagueId": league_id, "teamId": team_id, "view": "STATS"}
+    query = {"teamId": team_id, "view": "STATS"}
     if period is not None:
-        roster_query["period"] = period
-    payload = json.dumps({
-        "msgs": [{"method": "getTeamRosterInfo", "data": roster_query}],
-        "at": 0, "av": "0.0", "dt": 1, "uiv": 3, "v": "999.0.0"
-    })
-    headers = {
-        "Content-Type": "text/plain",
-        "User-Agent": "Mozilla/5.0",
-        "Referer": f"https://www.fantrax.com/fantasy/league/{league_id}/team/roster;teamId={team_id}"
-    }
-    response = requests.post(f"https://www.fantrax.com/fxpa/req?leagueId={league_id}", data=payload, headers=headers)
-    return response.json()["responses"][0]["data"]
+        query["period"] = period
+    return _fxpa_request(league_id, "getTeamRosterInfo", f"team/roster;teamId={team_id}", **query)
 
 def _fpts_by_scorer(data):
     fpts_by_scorer = {}
@@ -170,7 +132,7 @@ def _fpts_by_scorer(data):
     return fpts_by_scorer
 
 def get_team_roster(league_key, team_id, period=None):
-    league_id = get_league_ids()[league_key]
+    league_id = get_league_id(league_key)
     data = _request_team_roster(league_id, team_id, period)
 
     status_names = {s["id"]: s["name"] for s in data.get("miscData", {}).get("statusTotals", [])}
@@ -283,55 +245,35 @@ def _to_float_or_none(value):
     except (TypeError, ValueError):
         return None
 
+def _standings_number(value):
+    """Standings cells are display strings, e.g. "3,628.25"."""
+    return _to_float_or_none((value or "").replace(",", "")) or 0.0
+
 def get_standings(league_key):
-    league_id = get_league_ids()[league_key]
-    url = "https://www.fantrax.com/fxea/general/getStandings"
-    response = requests.get(url, params={"leagueId": league_id}, headers={"User-Agent": "Mozilla/5.0"})
-    raw = response.json()
+    data = _fxpa_request(get_league_id(league_key), "getStandings", "standings")
+    # The first table is the overall standings; any others are home/away splits.
+    table = data["tableList"][0]
+    columns = [cell.get("key") for cell in table["header"]["cells"]]
 
-    enriched = []
-    for team in raw:
-        parts = team["points"].split("-")
-        w = int(parts[0]) if len(parts) > 0 else 0
-        d = int(parts[1]) if len(parts) > 1 else 0
-        l = int(parts[2]) if len(parts) > 2 else 0
-        pts = (w * 3) + (d * 1)
-        enriched.append({
-            "teamName": normalize(team["teamName"]),
-            "teamId": team["teamId"],
-            "rank": team["rank"],
+    standings = []
+    for row in table["rows"]:
+        stats = {key: cell.get("content") for key, cell in zip(columns, row["cells"])}
+        rank_cell, team_cell = row["fixedCells"][:2]
+        w, d, l = (int(_standings_number(stats[key])) for key in ("win", "draw", "loss"))
+        pf = _standings_number(stats["pointsFor"])
+        pa = _standings_number(stats["pointsAgainst"])
+        standings.append({
+            "teamName": normalize(team_cell["content"]),
+            "teamId": team_cell["teamId"],
+            "rank": int(_standings_number(rank_cell["content"])),
             "w": w, "d": d, "l": l,
-            "pts": pts,
-            "pf": team["totalPointsFor"],
-            "pa": 0.0,
-            "winPercentage": team["winPercentage"]
+            "pts": (w * 3) + d,
+            "pf": pf,
+            "pa": pa,
+            "pd": round(pf - pa, 2),
+            "winPercentage": _standings_number(stats.get("winpc"))
         })
-
-    # Use teamId for PA matching — avoids emoji encoding mismatches
-    schedule = get_schedule(league_key)
-    pa_by_id = {}
-    for gw_data in schedule:
-        for row in gw_data["rows"]:
-            cells = row["cells"]
-            away_id = cells[0].get("teamId")
-            home_id = cells[2].get("teamId")
-            try:
-                away_score = float(cells[1]["content"]) if cells[1]["content"] else 0.0
-                home_score = float(cells[3]["content"]) if cells[3]["content"] else 0.0
-            except (ValueError, KeyError):
-                continue
-            if away_score == 0.0 and home_score == 0.0:
-                continue
-            if away_id:
-                pa_by_id[away_id] = pa_by_id.get(away_id, 0.0) + home_score
-            if home_id:
-                pa_by_id[home_id] = pa_by_id.get(home_id, 0.0) + away_score
-
-    for team in enriched:
-        team["pa"] = round(pa_by_id.get(team["teamId"], 0.0), 2)
-        team["pd"] = round(team["pf"] - team["pa"], 2)
-
-    return enriched
+    return standings
 
 def get_team_id_map(league_key):
     schedule = get_schedule(league_key)
