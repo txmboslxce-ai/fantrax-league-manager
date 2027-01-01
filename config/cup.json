@@ -70,7 +70,440 @@
       "Full Metal Jaquet": "w4jod5kcmrv41gy8"
     }
   },
-  "groups": {},
+  "groups": {
+    "A": {
+      "teams": [
+        {
+          "name": "Los Tibbles",
+          "id": "n8nrwmbqmrv46w5y",
+          "league": "premier_league"
+        },
+        {
+          "name": "Amartey McFly",
+          "id": "5fn3osrlmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "Delusional Confidence FC",
+          "id": "7n4mlysgmrv5pgdg",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "7n4mlysgmrv5pgdg",
+          "away": "n8nrwmbqmrv46w5y"
+        },
+        {
+          "gw": 20,
+          "home": "5fn3osrlmrv415dd",
+          "away": "7n4mlysgmrv5pgdg"
+        },
+        {
+          "gw": 21,
+          "home": "n8nrwmbqmrv46w5y",
+          "away": "5fn3osrlmrv415dd"
+        }
+      ]
+    },
+    "B": {
+      "teams": [
+        {
+          "name": "Freedyshouldbefired",
+          "id": "hkln9n5umrv40o6k",
+          "league": "premier_league"
+        },
+        {
+          "name": "Chicken Tikka MoSalah",
+          "id": "2d3cncdsmrv4acwp",
+          "league": "championship"
+        },
+        {
+          "name": "Daylight Brobberey",
+          "id": "rg8rec7amrv4a9qk",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "2d3cncdsmrv4acwp",
+          "away": "rg8rec7amrv4a9qk"
+        },
+        {
+          "gw": 20,
+          "home": "hkln9n5umrv40o6k",
+          "away": "2d3cncdsmrv4acwp"
+        },
+        {
+          "gw": 21,
+          "home": "rg8rec7amrv4a9qk",
+          "away": "hkln9n5umrv40o6k"
+        }
+      ]
+    },
+    "C": {
+      "teams": [
+        {
+          "name": "Bayern Bru",
+          "id": "2eki1pl4mrv40o6k",
+          "league": "premier_league"
+        },
+        {
+          "name": "Blackburn Rovers",
+          "id": "hvt37gsdmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "Plowry89",
+          "id": "ndnkl288mrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "hvt37gsdmrv415dd",
+          "away": "ndnkl288mrv41gy8"
+        },
+        {
+          "gw": 20,
+          "home": "2eki1pl4mrv40o6k",
+          "away": "hvt37gsdmrv415dd"
+        },
+        {
+          "gw": 21,
+          "home": "ndnkl288mrv41gy8",
+          "away": "2eki1pl4mrv40o6k"
+        }
+      ]
+    },
+    "D": {
+      "teams": [
+        {
+          "name": "Sesko Meal Deal",
+          "id": "ga21ipfzmrv40o6j",
+          "league": "premier_league"
+        },
+        {
+          "name": "Blaydon Racists",
+          "id": "nwstrxihmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "Egan Eye Cherry",
+          "id": "w4jod5kcmrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "nwstrxihmrv415dd",
+          "away": "w4jod5kcmrv41gy8"
+        },
+        {
+          "gw": 20,
+          "home": "ga21ipfzmrv40o6j",
+          "away": "nwstrxihmrv415dd"
+        },
+        {
+          "gw": 21,
+          "home": "w4jod5kcmrv41gy8",
+          "away": "ga21ipfzmrv40o6j"
+        }
+      ]
+    },
+    "E": {
+      "teams": [
+        {
+          "name": "Wissa Story Morning Glory",
+          "id": "oh6bv713mrv40o6k",
+          "league": "premier_league"
+        },
+        {
+          "name": "Flatlanders FC",
+          "id": "yvuqw4bvmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "Jibbledinho",
+          "id": "hpa9c1cemrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "oh6bv713mrv40o6k",
+          "away": "hpa9c1cemrv41gy8"
+        },
+        {
+          "gw": 20,
+          "home": "yvuqw4bvmrv415dd",
+          "away": "oh6bv713mrv40o6k"
+        },
+        {
+          "gw": 21,
+          "home": "hpa9c1cemrv41gy8",
+          "away": "yvuqw4bvmrv415dd"
+        }
+      ]
+    },
+    "F": {
+      "teams": [
+        {
+          "name": "Passion of the Christie",
+          "id": "p3no12r8mrv40o6j",
+          "league": "premier_league"
+        },
+        {
+          "name": "Titanic FC",
+          "id": "ydttpzo9mrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "KHay FC",
+          "id": "2f4qz5jzmrv41gy7",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "p3no12r8mrv40o6j",
+          "away": "ydttpzo9mrv415dd"
+        },
+        {
+          "gw": 20,
+          "home": "2f4qz5jzmrv41gy7",
+          "away": "p3no12r8mrv40o6j"
+        },
+        {
+          "gw": 21,
+          "home": "ydttpzo9mrv415dd",
+          "away": "2f4qz5jzmrv41gy7"
+        }
+      ]
+    },
+    "G": {
+      "teams": [
+        {
+          "name": "CR7 \ud83d\udc10",
+          "id": "2oraebjdmrv40o6k",
+          "league": "premier_league"
+        },
+        {
+          "name": "Roncy Rovers",
+          "id": "95ksni6tmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "The Full English",
+          "id": "69w0q2gmms56p1dz",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "95ksni6tmrv415dd",
+          "away": "2oraebjdmrv40o6k"
+        },
+        {
+          "gw": 20,
+          "home": "69w0q2gmms56p1dz",
+          "away": "95ksni6tmrv415dd"
+        },
+        {
+          "gw": 21,
+          "home": "2oraebjdmrv40o6k",
+          "away": "69w0q2gmms56p1dz"
+        }
+      ]
+    },
+    "H": {
+      "teams": [
+        {
+          "name": "West Country Wanderers",
+          "id": "y6el47comrv40o6j",
+          "league": "premier_league"
+        },
+        {
+          "name": "Altrincham Athletic",
+          "id": "bbfh9tbhmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "The Billygoats",
+          "id": "4m3ehaafmrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "y6el47comrv40o6j",
+          "away": "4m3ehaafmrv41gy8"
+        },
+        {
+          "gw": 20,
+          "home": "bbfh9tbhmrv415dd",
+          "away": "y6el47comrv40o6j"
+        },
+        {
+          "gw": 21,
+          "home": "4m3ehaafmrv41gy8",
+          "away": "bbfh9tbhmrv415dd"
+        }
+      ]
+    },
+    "I": {
+      "teams": [
+        {
+          "name": "Pep and the City",
+          "id": "nbsjc7ximrv40o6k",
+          "league": "premier_league"
+        },
+        {
+          "name": "Charlie Kerkez",
+          "id": "mahuov15mrv4acwp",
+          "league": "championship"
+        },
+        {
+          "name": "Okanagan Athletic",
+          "id": "706a8n72mrv4a9qk",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "706a8n72mrv4a9qk",
+          "away": "mahuov15mrv4acwp"
+        },
+        {
+          "gw": 20,
+          "home": "nbsjc7ximrv40o6k",
+          "away": "706a8n72mrv4a9qk"
+        },
+        {
+          "gw": 21,
+          "home": "mahuov15mrv4acwp",
+          "away": "nbsjc7ximrv40o6k"
+        }
+      ]
+    },
+    "J": {
+      "teams": [
+        {
+          "name": "Dunc and Disorderly",
+          "id": "504t3615mrv46w5y",
+          "league": "premier_league"
+        },
+        {
+          "name": "Goonersaurus",
+          "id": "hvwbvxvymrv4acwp",
+          "league": "championship"
+        },
+        {
+          "name": "Jbizz9745",
+          "id": "qpnzly27mrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "qpnzly27mrv41gy8",
+          "away": "hvwbvxvymrv4acwp"
+        },
+        {
+          "gw": 20,
+          "home": "504t3615mrv46w5y",
+          "away": "qpnzly27mrv41gy8"
+        },
+        {
+          "gw": 21,
+          "home": "hvwbvxvymrv4acwp",
+          "away": "504t3615mrv46w5y"
+        }
+      ]
+    },
+    "K": {
+      "teams": [
+        {
+          "name": "Slandered Deviation",
+          "id": "90z237ofmrv40o6k",
+          "league": "premier_league"
+        },
+        {
+          "name": "Grand River Rapids",
+          "id": "s0pf732bmrv415dd",
+          "league": "championship"
+        },
+        {
+          "name": "Maneh Problemz",
+          "id": "8ofn3z5amrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "90z237ofmrv40o6k",
+          "away": "s0pf732bmrv415dd"
+        },
+        {
+          "gw": 20,
+          "home": "8ofn3z5amrv41gy8",
+          "away": "90z237ofmrv40o6k"
+        },
+        {
+          "gw": 21,
+          "home": "s0pf732bmrv415dd",
+          "away": "8ofn3z5amrv41gy8"
+        }
+      ]
+    },
+    "L": {
+      "teams": [
+        {
+          "name": "DangerWank FC",
+          "id": "pbxvroo9mrv40o6j",
+          "league": "premier_league"
+        },
+        {
+          "name": "Samgwest",
+          "id": "gig9v5iqmrv4acwp",
+          "league": "championship"
+        },
+        {
+          "name": "tlivesey789",
+          "id": "mamku03vmrv41gy8",
+          "league": "league_one"
+        }
+      ],
+      "matches": [
+        {
+          "gw": 19,
+          "home": "mamku03vmrv41gy8",
+          "away": "gig9v5iqmrv4acwp"
+        },
+        {
+          "gw": 20,
+          "home": "pbxvroo9mrv40o6j",
+          "away": "mamku03vmrv41gy8"
+        },
+        {
+          "gw": 21,
+          "home": "gig9v5iqmrv4acwp",
+          "away": "pbxvroo9mrv40o6j"
+        }
+      ]
+    }
+  },
   "playoff": {
     "matches": []
   },

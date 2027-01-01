@@ -2090,10 +2090,12 @@
   }
 
   function renderGroups(groups) {
+    // No qualification badges until a team has an actual result.
+    const hasResult = t => t.w + t.d + t.l > 0;
     const topWinnerIds = new Set(
       Object.values(groups)
         .map(teams => teams.find(t => t.rank === 1))
-        .filter(Boolean)
+        .filter(t => t && hasResult(t))
         .sort((a, b) => (b.pts - a.pts) || (b.pf - a.pf))
         .slice(0, 8)
         .map(t => t.id)
@@ -2105,7 +2107,7 @@
         if (t.rank === 1 && topWinnerIds.has(t.id)) {
           rankClass = 'rank-1';
           badge = '<span class="badge badge-gold">R16</span>';
-        } else if (t.rank === 1 || t.rank === 2) {
+        } else if (hasResult(t) && (t.rank === 1 || t.rank === 2)) {
           rankClass = 'rank-2';
           badge = '<span class="badge badge-green">PO</span>';
         }
