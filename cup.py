@@ -1,5 +1,5 @@
 import json
-from fantrax import get_score_by_id, get_league_for_id, get_all_team_id_maps, is_gameweek_complete
+from fantrax import get_schedule, get_score_by_id, get_league_for_id, get_all_team_id_maps, is_gameweek_complete
 
 DRAW_SOURCE_ROUND = {
     "quarter_final": "round_of_16",
@@ -16,7 +16,22 @@ def save_cup_config(config):
         json.dump(config, f, indent=2)
 
 def calculate_group_standings(config, id_map):
+    """Group tables, scored live from Fantrax. PF/PA update as games are played;
+    points and W/D/L are only awarded once the gameweek is complete."""
     groups = {}
+    schedules = {}
+    gw_complete = {}
+
+    def schedule_for(league):
+        if league not in schedules:
+            schedules[league] = get_schedule(league)
+        return schedules[league]
+
+    def finished(league, gw):
+        if (league, gw) not in gw_complete:
+            gw_complete[league, gw] = is_gameweek_complete(league, gw, schedule_for(league))
+        return gw_complete[league, gw]
+
     for group_name, group_data in config["groups"].items():
         team_stats = {}
         for team in group_data["teams"]:
@@ -30,13 +45,19 @@ def calculate_group_standings(config, id_map):
         for match in group_data["matches"]:
             home_id = match["home"]
             away_id = match["away"]
-            hs = match["home_score"]
-            as_ = match["away_score"]
+            gw = match["gw"]
+            home_league = team_stats[home_id]["league"]
+            away_league = team_stats[away_id]["league"]
+            hs = get_score_by_id(home_id, gw, home_league, schedule_for(home_league)) or 0.0
+            as_ = get_score_by_id(away_id, gw, away_league, schedule_for(away_league)) or 0.0
 
             team_stats[home_id]["pf"] += hs
             team_stats[home_id]["pa"] += as_
             team_stats[away_id]["pf"] += as_
             team_stats[away_id]["pa"] += hs
+
+            if not (finished(home_league, gw) and finished(away_league, gw)):
+                continue
 
             if hs > as_:
                 team_stats[home_id]["pts"] += 3
@@ -165,11 +186,14 @@ def get_team_cup_progress(config, team_id, id_map):
     groups = calculate_group_standings(config, id_map)
     group_rank = None
     group_name = None
+    group_finished = False
     for g_name, standings in groups.items():
         for entry in standings:
             if entry["id"] == team_id:
                 group_rank = entry["rank"]
                 group_name = g_name
+                results = sum(t["w"] + t["d"] + t["l"] for t in standings)
+                group_finished = results == 2 * len(config["groups"][g_name]["matches"])
                 break
         if group_rank is not None:
             break
@@ -207,7 +231,7 @@ def get_team_cup_progress(config, team_id, id_map):
             progress = f"Defeated in {label}"
             break
 
-    if progress == "Group Stage" and group_rank and group_rank > 2:
+    if progress == "Group Stage" and group_finished and group_rank > 2:
         progress = "Defeated in Group Stage"
 
     return {

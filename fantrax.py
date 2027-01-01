@@ -307,8 +307,9 @@ def get_gw_scores(league_key, gw):
         scores[home_team] = home_score
     return scores
 
-def get_score_by_id(team_id, gw, league_key):
-    schedule = get_schedule(league_key)
+def get_score_by_id(team_id, gw, league_key, schedule=None):
+    if schedule is None:
+        schedule = get_schedule(league_key)
     gw_data = schedule[gw - 1]
     for row in gw_data["rows"]:
         cells = row["cells"]
@@ -345,11 +346,12 @@ def set_gameweek_override(league_key, gw, complete=True):
     save_gw_overrides(overrides)
     return overrides[league_key]
 
-def is_gameweek_complete(league_key, gw):
+def is_gameweek_complete(league_key, gw, schedule=None):
     if gw in load_gw_overrides().get(league_key, []):
         return True
 
-    schedule = get_schedule(league_key)
+    if schedule is None:
+        schedule = get_schedule(league_key)
     gw_data = schedule[gw - 1]
 
     # A gameweek isn't complete until its scheduled end time has passed
