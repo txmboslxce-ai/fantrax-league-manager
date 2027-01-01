@@ -865,17 +865,19 @@
     .group-fixtures-gws .btn:not(.active) { opacity: 0.55; }
     .group-fixture {
       display: grid;
-      grid-template-columns: 1.5rem minmax(0,1fr) 6.5rem minmax(0,1fr);
+      grid-template-columns: 1.5rem minmax(0,1fr) 6.5rem minmax(0,1fr) 1rem;
+      cursor: pointer;
       gap: 0.5rem;
       align-items: center;
       padding: 0.6rem 1rem;
       border-top: 1px solid var(--border);
     }
+    .group-fixture:hover { background: rgba(255,255,255,0.03); }
     .group-fixture .fixture-group { color: var(--muted); }
     .group-fixture .fixture-home  { text-align: right; }
     .group-fixture .fixture-score { text-align: center; font-weight: 700; }
     @media (max-width: 600px) {
-      .group-fixture { grid-template-columns: 1rem minmax(0,1fr) 5.5rem minmax(0,1fr); padding: 0.6rem 0.6rem; font-size: 0.85rem; }
+      .group-fixture { grid-template-columns: 1rem minmax(0,1fr) 5.5rem minmax(0,1fr) 1rem; padding: 0.6rem 0.6rem; font-size: 0.85rem; }
     }
 
     .groups-grid {
@@ -1622,7 +1624,14 @@
           const current = fixturesJson.data.find(g => g.current);
           if (current) {
             cupTitleEl.textContent = `Group Stage: GW${current.gw} · ${GROUP_GW_STATUS[current.status]}`;
-            cupEl.innerHTML = renderGroupFixtureRows(current);
+            groupFixtures = fixturesJson.data;
+            // The auto-refresh re-renders this, so reopen whatever was expanded.
+            const openFixtures = new Set([...cupEl.querySelectorAll('.matchup-detail.open')].map(d => d.id));
+            cupEl.innerHTML = renderGroupFixtureRows(current, 'home');
+            current.matches.forEach((m, idx) => {
+              const id = `home-fixture-${current.gw}-${idx}`;
+              if (openFixtures.has(`${id}-detail`)) toggleGroupFixture(id, current.gw, idx);
+            });
           } else {
             cupEl.innerHTML = '<div class="empty" style="padding:0.9rem 0">Cup draw yet to take place</div>';
           }
@@ -2126,15 +2135,25 @@
 
   let groupFixtures = [];
 
-  function renderGroupFixtureRows(gameweek) {
-    return gameweek.matches.map(m => `
-      <div class="group-fixture">
+  // `place` keeps element ids unique between the home and cup pages.
+  function renderGroupFixtureRows(gameweek, place) {
+    return gameweek.matches.map((m, idx) => {
+      const id = `${place}-fixture-${gameweek.gw}-${idx}`;
+      return `
+      <div class="group-fixture" onclick="toggleGroupFixture('${id}', ${gameweek.gw}, ${idx})">
         <span class="fixture-group">${m.group}</span>
-        <span class="fixture-home">${teamLink(m.home, m.home_id)}</span>
+        <span class="fixture-home">${m.home}</span>
         <span class="fixture-score">${gameweek.status === 'upcoming'
           ? 'v' : `${formatScore(m.home_score)} - ${formatScore(m.away_score)}`}</span>
-        <span>${teamLink(m.away, m.away_id)}</span>
-      </div>`).join('');
+        <span>${m.away}</span>
+        <span class="matchup-caret" id="${id}-caret">▶</span>
+      </div>
+      <div class="matchup-detail" id="${id}-detail"></div>`;
+    }).join('');
+  }
+
+  function toggleGroupFixture(id, gw, idx) {
+    toggleSquads(id, groupFixtures.find(g => g.gw === gw).matches[idx], gw);
   }
 
   function showGroupFixtures(gw) {
@@ -2147,7 +2166,7 @@
       <div class="group-fixtures-gws">${buttons}</div>
       <div class="table-wrap">
         <div class="table-title">GW${gw} Matchups${dates} · ${GROUP_GW_STATUS[selected.status]}</div>
-        ${renderGroupFixtureRows(selected)}
+        ${renderGroupFixtureRows(selected, 'cup')}
       </div>`;
   }
 
@@ -2450,7 +2469,7 @@
 
   function pitchPlayerChip(p, weekly) {
     const statLine = weekly
-      ? (p.gw_points != null ? `${p.gw_points.toFixed(1)} pts this GW` : 'No score yet')
+      ? (p.gw_points != null ? `${formatScore(p.gw_points)} pts this GW` : 'No score yet')
       : [p.fpts != null ? p.fpts.toFixed(1) + ' pts' : null, p.fpts_per_game != null ? p.fpts_per_game.toFixed(1) + '/gm' : null].filter(Boolean).join(' · ');
     return `<div class="pitch-player">
       <div class="pitch-player-name">${p.short_name || p.name}</div>
@@ -2461,7 +2480,7 @@
 
   function benchPlayerChip(p, weekly) {
     const meta = weekly
-      ? [p.position, p.gw_points != null ? p.gw_points.toFixed(1) + ' pts' : null].filter(Boolean).join(' · ')
+      ? [p.position, p.gw_points != null ? formatScore(p.gw_points) + ' pts' : null].filter(Boolean).join(' · ')
       : [p.position, p.real_team].filter(Boolean).join(' · ');
     return `<div class="bench-player">
       ${rosterStatusBadge(p.status)}
@@ -2580,29 +2599,26 @@
 
   async function fetchTeamRosterForPeriod(teamId, period) {
     const key = `${teamId}_${period}`;
-    if (matchupRosterCache[key]) return matchupRosterCache[key];
+    const cached = matchupRosterCache[key];
+    if (cached && Date.now() - cached.at < HOME_REFRESH_MS) return cached.data;
     const res = await fetch(`/api/team/roster/${teamId}?period=${period}`);
     const json = await res.json();
     if (!json.success) throw new Error(json.error || 'Failed to load roster');
-    matchupRosterCache[key] = json.data;
+    matchupRosterCache[key] = { at: Date.now(), data: json.data };
     return json.data;
   }
 
-  async function toggleMatchup(idx) {
-    const m = currentMatchups[idx];
-    const id = `matchup-${idx}`;
-    const gw = document.getElementById('matchups-gw').value;
+  function toggleMatchup(idx) {
+    toggleSquads(`matchup-${idx}`, currentMatchups[idx], document.getElementById('matchups-gw').value);
+  }
+
+  // Expand/collapse a matchup to show both squads and their points that gameweek.
+  async function toggleSquads(id, m, gw) {
     const caret = document.getElementById(`${id}-caret`);
     const detail = document.getElementById(`${id}-detail`);
-    const isOpen = detail.classList.contains('open');
-    if (isOpen) {
-      detail.classList.remove('open');
-      caret.classList.remove('open');
-      return;
-    }
-    detail.classList.add('open');
-    caret.classList.add('open');
-    if (detail.dataset.loaded === '1') return;
+    const isOpen = detail.classList.toggle('open');
+    caret.classList.toggle('open', isOpen);
+    if (!isOpen || detail.dataset.loaded === '1') return;
 
     detail.innerHTML = '<div class="loading">Loading</div>';
     try {
@@ -2613,11 +2629,11 @@
       detail.innerHTML = `
         <div class="matchup-pitches">
           <div>
-            <div class="matchup-pitch-title">${m.home}</div>
+            <div class="matchup-pitch-title">${teamLink(m.home, m.home_id)}</div>
             ${renderPitch(home.players, { weekly: true })}
           </div>
           <div>
-            <div class="matchup-pitch-title">${m.away}</div>
+            <div class="matchup-pitch-title">${teamLink(m.away, m.away_id)}</div>
             ${renderPitch(away.players, { weekly: true })}
           </div>
         </div>`;
