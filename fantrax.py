@@ -116,39 +116,40 @@ SLOT_LABELS = {"704": "G", "703": "D", "702": "M", "701": "F"}
 def _request_team_roster(league_id, team_id, period=None):
     query = {"teamId": team_id, "view": "STATS"}
     if period is not None:
-        query["period"] = period
+        # BY_PERIOD makes the points column that gameweek's score rather than the
+        # season-to-date total.
+        query.update(period=period, timeframeTypeCode="BY_PERIOD")
     return _fxpa_request(league_id, "getTeamRosterInfo", f"team/roster;teamId={team_id}", **query)
 
-def _fpts_by_scorer(data):
-    fpts_by_scorer = {}
-    for table in data.get("tables", []):
-        for row in table.get("rows", []):
-            scorer = row.get("scorer")
-            scorer_id = scorer.get("scorerId") if scorer else None
-            if not scorer_id:
-                continue
-            cells = row.get("cells", [])
-            fpts_by_scorer[scorer_id] = _to_float_or_none(cells[1]["content"]) if len(cells) > 1 else None
-    return fpts_by_scorer
+def _lineup_points(league_id, team_id, period):
+    """scorerId -> points that counted for the team in a gameweek, from live scoring.
+    The roster endpoint scores everyone at their default position, so it can be a few
+    points out for a player lined up elsewhere; these add up to the matchup score."""
+    data = _fxpa_request(
+        league_id, "getLiveScoringStats", "livescoring",
+        newView=True, period=period, playerViewType="1", sppId="-1",
+        viewType="2"  # whole gameweek rather than a single day
+    )
+    team = data["statsPerTeam"]["allTeamsStats"].get(team_id, {})
+    stats = team.get("ACTIVE", {}).get("statsMap", {})
+    # Keys starting with "_" are position subtotals, not players.
+    return {
+        scorer_id: stat["object1"] for scorer_id, stat in stats.items()
+        if not scorer_id.startswith("_") and stat.get("object1") is not None
+    }
 
 def get_team_roster(league_key, team_id, period=None):
+    """A team's squad. With a period, each player has gw_points for that gameweek;
+    without one, season-to-date fpts and fpts_per_game."""
     league_id = get_league_id(league_key)
     data = _request_team_roster(league_id, team_id, period)
 
     status_names = {s["id"]: s["name"] for s in data.get("miscData", {}).get("statusTotals", [])}
     displayed_period = data.get("displayedSelections", {}).get("displayedPeriod")
 
-    # The roster API only reports cumulative season-to-date points, not a single
-    # gameweek's score. When a specific period is requested (e.g. for the Matchups
-    # page), pull the prior gameweek's cumulative total too, so that week's score
-    # can be derived as the difference between the two.
-    prev_fpts_by_scorer = {}
-    if period is not None and displayed_period and displayed_period > 1:
-        prev_data = _request_team_roster(league_id, team_id, displayed_period - 1)
-        prev_fpts_by_scorer = _fpts_by_scorer(prev_data)
+    lineup_points = _lineup_points(league_id, team_id, period) if period is not None else {}
 
     players = []
-    unresolved_scorer_ids = set()
     for table in data.get("tables", []):
         for row in table.get("rows", []):
             scorer = row.get("scorer")
@@ -156,15 +157,10 @@ def get_team_roster(league_key, team_id, period=None):
                 continue
 
             cells = row.get("cells", [])
-            fpts = _to_float_or_none(cells[1]["content"]) if len(cells) > 1 else None
+            points = _to_float_or_none(cells[1]["content"]) if len(cells) > 1 else None
             fpts_per_game = _to_float_or_none(cells[2]["content"]) if len(cells) > 2 else None
             status_id = row.get("statusId")
             slot_pos_id = row.get("posId")
-            scorer_id = scorer.get("scorerId")
-
-            if period is not None and fpts is not None and displayed_period != 1:
-                if scorer_id not in prev_fpts_by_scorer:
-                    unresolved_scorer_ids.add(scorer_id)
 
             players.append({
                 "name": normalize(scorer.get("name")),
@@ -174,37 +170,10 @@ def get_team_roster(league_key, team_id, period=None):
                 "real_team": scorer.get("teamShortName"),
                 "status": status_names.get(status_id, status_id),
                 "status_id": status_id,
-                "fpts": fpts,
-                "fpts_per_game": fpts_per_game,
-                "_scorer_id": scorer_id
+                "fpts": points if period is None else None,
+                "fpts_per_game": fpts_per_game if period is None else None,
+                "gw_points": lineup_points.get(scorer.get("scorerId"), points) if period is not None else None
             })
-
-    # A player who was picked up onto this roster since last gameweek won't appear in
-    # *this team's* prior-period roster, but fpts is a real-world stat independent of
-    # fantasy ownership — so check every other team in the league for the same baseline
-    # before giving up on that player's weekly score.
-    if unresolved_scorer_ids and period is not None:
-        for other_team_id in get_team_id_map(league_key):
-            if not unresolved_scorer_ids or other_team_id == team_id:
-                continue
-            other_data = _request_team_roster(league_id, other_team_id, displayed_period - 1)
-            other_fpts = _fpts_by_scorer(other_data)
-            for scorer_id in list(unresolved_scorer_ids):
-                if scorer_id in other_fpts:
-                    prev_fpts_by_scorer[scorer_id] = other_fpts[scorer_id]
-                    unresolved_scorer_ids.discard(scorer_id)
-
-    for player in players:
-        scorer_id = player.pop("_scorer_id")
-        gw_points = None
-        if period is not None and player["fpts"] is not None:
-            if displayed_period == 1:
-                gw_points = player["fpts"]
-            else:
-                prev_fpts = prev_fpts_by_scorer.get(scorer_id)
-                if prev_fpts is not None:
-                    gw_points = round(player["fpts"] - prev_fpts, 2)
-        player["gw_points"] = gw_points
 
     # Active players first, then reserves, then IR — status ids sort in that order;
     # sort is stable so each group keeps the API's own fpts-ranked order.

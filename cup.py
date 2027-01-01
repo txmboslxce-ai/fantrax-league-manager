@@ -1,5 +1,5 @@
 import json
-from fantrax import get_schedule, get_score_by_id, get_league_for_id, get_all_team_id_maps, is_gameweek_complete
+from fantrax import extract_gameweek_dates, get_schedule, get_score_by_id, get_league_for_id, get_all_team_id_maps, is_gameweek_complete
 
 DRAW_SOURCE_ROUND = {
     "quarter_final": "round_of_16",
@@ -81,6 +81,52 @@ def calculate_group_standings(config, id_map):
         ]
 
     return groups
+
+def get_group_fixtures(config, id_map):
+    """Group-stage matchups by gameweek, with live scores. Exactly one gameweek is
+    flagged current: the first unfinished one, or the last once all are done."""
+    leagues = {
+        team["id"]: team["league"]
+        for group in config["groups"].values() for team in group["teams"]
+    }
+    schedules = {league: get_schedule(league) for league in set(leagues.values())}
+    by_gw = {}
+    for group_name, group in config["groups"].items():
+        for match in group["matches"]:
+            by_gw.setdefault(match["gw"], []).append((group_name, match))
+
+    def score(team_id, gw):
+        league = leagues[team_id]
+        return get_score_by_id(team_id, gw, league, schedules[league]) or 0.0
+
+    gameweeks = []
+    for gw in sorted(by_gw):
+        matches = [{
+            "group": group_name,
+            "home_id": match["home"],
+            "home": id_map.get(match["home"], match["home"]),
+            "home_score": score(match["home"], gw),
+            "away_id": match["away"],
+            "away": id_map.get(match["away"], match["away"]),
+            "away_score": score(match["away"], gw)
+        } for group_name, match in by_gw[gw]]
+
+        if all(is_gameweek_complete(league, gw, schedules[league]) for league in schedules):
+            status = "final"
+        elif any(m["home_score"] or m["away_score"] for m in matches):
+            status = "live"
+        else:
+            status = "upcoming"
+        start, end = extract_gameweek_dates(next(iter(schedules.values()))[gw - 1])
+        gameweeks.append({
+            "gw": gw, "start_date": start, "end_date": end,
+            "status": status, "current": False, "matches": matches
+        })
+
+    if gameweeks:
+        current = next((g for g in gameweeks if g["status"] != "final"), gameweeks[-1])
+        current["current"] = True
+    return gameweeks
 
 def get_cup_round_scores(config, round_name, id_map):
     """Pull latest API scores for a cup round and update config."""

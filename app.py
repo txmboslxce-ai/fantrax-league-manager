@@ -18,6 +18,7 @@ from cup import (
     load_cup_config,
     save_cup_config,
     calculate_group_standings,
+    get_group_fixtures,
     get_cup_round_scores,
     get_full_cup_status,
     get_draw_options,
@@ -216,6 +217,15 @@ def api_cup_groups():
         id_map = get_all_team_id_maps()
         groups = calculate_group_standings(config, id_map)
         return jsonify({"success": True, "data": groups})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route("/api/cup/group_fixtures")
+def api_cup_group_fixtures():
+    try:
+        config = load_cup_config()
+        fixtures = get_group_fixtures(config, get_all_team_id_maps())
+        return jsonify({"success": True, "data": fixtures})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)})
 
