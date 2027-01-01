@@ -860,6 +860,24 @@
     .motm-detail   { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 0.92rem; color: var(--text); margin-top: 0.2rem; }
 
     /* ── GROUPS GRID ── */
+    .group-fixtures { max-width: 760px; margin-bottom: 1.5rem; }
+    .group-fixtures-gws { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .group-fixtures-gws .btn:not(.active) { opacity: 0.55; }
+    .group-fixture {
+      display: grid;
+      grid-template-columns: 1.5rem minmax(0,1fr) 6.5rem minmax(0,1fr);
+      gap: 0.5rem;
+      align-items: center;
+      padding: 0.6rem 1rem;
+      border-top: 1px solid var(--border);
+    }
+    .group-fixture .fixture-group { color: var(--muted); }
+    .group-fixture .fixture-home  { text-align: right; }
+    .group-fixture .fixture-score { text-align: center; font-weight: 700; }
+    @media (max-width: 600px) {
+      .group-fixture { grid-template-columns: 1rem minmax(0,1fr) 5.5rem minmax(0,1fr); padding: 0.6rem 0.6rem; font-size: 0.85rem; }
+    }
+
     .groups-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -1595,11 +1613,22 @@
 
       const roundName = cupRoundJson.success ? cupRoundJson.data : 'groups';
       if (roundName === 'groups') {
-        // The group stage isn't a head-to-head bracket round, and "groups" is also
-        // what get_current_round() falls back to before any draw has happened at all —
-        // so there's nothing to fetch from /api/cup/round here yet either way.
+        // "groups" is also what get_current_round() falls back to before any draw
+        // has happened at all, in which case there are no fixtures.
         cupTitleEl.textContent = 'League Cup';
-        cupEl.innerHTML = '<div class="empty" style="padding:0.9rem 0">Cup draw yet to take place</div>';
+        try {
+          const fixturesJson = await fetch('/api/cup/group_fixtures').then(r => r.json());
+          if (!fixturesJson.success) throw new Error(fixturesJson.error);
+          const current = fixturesJson.data.find(g => g.current);
+          if (current) {
+            cupTitleEl.textContent = `Group Stage: GW${current.gw} · ${GROUP_GW_STATUS[current.status]}`;
+            cupEl.innerHTML = renderGroupFixtureRows(current);
+          } else {
+            cupEl.innerHTML = '<div class="empty" style="padding:0.9rem 0">Cup draw yet to take place</div>';
+          }
+        } catch (e) {
+          cupEl.innerHTML = `<div class="error">Error loading cup fixtures: ${e.message}</div>`;
+        }
       } else {
         cupTitleEl.textContent = `Latest Round: ${formatRoundLabel(roundName)}`;
         try {
@@ -2079,15 +2108,50 @@
     if (el.dataset.loaded) return;
     el.innerHTML = '<div class="loading">Loading</div>';
     try {
-      const res  = await fetch('/api/cup/groups');
-      const json = await res.json();
+      const [json, fixturesJson] = await Promise.all([
+        fetch('/api/cup/groups').then(r => r.json()),
+        fetch('/api/cup/group_fixtures').then(r => r.json())
+      ]);
       if (!json.success) throw new Error(json.error);
-      el.innerHTML = renderGroups(json.data);
+      if (!fixturesJson.success) throw new Error(fixturesJson.error);
+      el.innerHTML = '<div id="group-fixtures" class="group-fixtures"></div>' + renderGroups(json.data);
+      groupFixtures = fixturesJson.data;
+      const current = groupFixtures.find(g => g.current);
+      if (current) showGroupFixtures(current.gw);
       el.dataset.loaded = '1';
     } catch(e) {
       el.innerHTML = `<div class="error">Error: ${e.message}</div>`;
     }
   }
+
+  let groupFixtures = [];
+
+  function renderGroupFixtureRows(gameweek) {
+    return gameweek.matches.map(m => `
+      <div class="group-fixture">
+        <span class="fixture-group">${m.group}</span>
+        <span class="fixture-home">${teamLink(m.home, m.home_id)}</span>
+        <span class="fixture-score">${gameweek.status === 'upcoming'
+          ? 'v' : `${formatScore(m.home_score)} - ${formatScore(m.away_score)}`}</span>
+        <span>${teamLink(m.away, m.away_id)}</span>
+      </div>`).join('');
+  }
+
+  function showGroupFixtures(gw) {
+    const selected = groupFixtures.find(g => g.gw === gw);
+    const buttons = groupFixtures.map(g =>
+      `<button class="btn btn-secondary ${g.gw === gw ? 'active' : ''}" onclick="showGroupFixtures(${g.gw})">GW${g.gw}</button>`
+    ).join('');
+    const dates = selected.start_date ? ` (${selected.start_date} – ${selected.end_date})` : '';
+    document.getElementById('group-fixtures').innerHTML = `
+      <div class="group-fixtures-gws">${buttons}</div>
+      <div class="table-wrap">
+        <div class="table-title">GW${gw} Matchups${dates} · ${GROUP_GW_STATUS[selected.status]}</div>
+        ${renderGroupFixtureRows(selected)}
+      </div>`;
+  }
+
+  const GROUP_GW_STATUS = { upcoming: 'Upcoming', live: 'In progress', final: 'Final' };
 
   function renderGroups(groups) {
     // No qualification badges until a team has an actual result.
